@@ -1,63 +1,120 @@
-import requests
-from bs4 import BeautifulSoup
-import pandas as pd
 import os
+import pandas as pd
+from datetime import datetime, timedelta
+import pytz
+from nba_api.stats.endpoints import scoreboardv2, teamgamelog
+import time
 
-# start and end year
-
-
-start_year = 2016
-end_year = 2024
-
-season_months = ["october", 'november', 'december', 'january', 'february', 'march', 'april', 'may', 'june']
-
-for mon in season_months:
-    # Set target URL for one month of NBA 2023 season
-    url = f"https://www.basketball-reference.com/leagues/NBA_2023_games-{mon}.html"
-
-    # Send HTTP request
-    response = requests.get(url)
-    soup = BeautifulSoup(response.content, "html.parser")
-
-    # Find the schedule table
-    table = soup.find("table", id="schedule")
-
+def get_today_games(target_date=None):
+    """
+    Fetches today's NBA games using nba_api.
+    """
+    if target_date is None:
+         # Use EST since NBA games are usually scheduled in EST
+         est = pytz.timezone('US/Eastern')
+         target_date = datetime.now(est)
+         
+    date_str = target_date.strftime('%Y-%m-%d')
+    print(f"Fetching games for {date_str}...")
     
-# Set target URL for one month of NBA 2023 season (e.g. October)
-url = "https://www.basketball-reference.com/leagues/NBA_2023_games-october.html"
+    board = scoreboardv2.ScoreboardV2(game_date=date_str)
+    games_df = board.get_data_frames()[0]
+    
+    if games_df.empty:
+        print(f"No games found for {date_str}.")
+        return None
+        
+    # Select relevant columns
+    cols_to_keep = [
+        'GAME_DATE_EST', 'GAME_ID', 'GAME_STATUS_TEXT',
+        'HOME_TEAM_ID', 'VISITOR_TEAM_ID'
+    ]
+    games_clean = games_df[cols_to_keep].copy()
+    
+    # We also want team names, which we can get from the LineScore table (frame 1)
+    linescore = board.get_data_frames()[1]
+    
+    # Map Team IDs to Team Abbreviations
+    team_mapping = dict(zip(linescore['TEAM_ID'], linescore['TEAM_ABBREVIATION']))
+    
+    games_clean['HOME_TEAM'] = games_clean['HOME_TEAM_ID'].map(team_mapping)
+    games_clean['AWAY_TEAM'] = games_clean['VISITOR_TEAM_ID'].map(team_mapping)
+    
+    return games_clean
 
-# Send HTTP request
-response = requests.get(url)
-soup = BeautifulSoup(response.content, "html.parser")
+def get_team_form(team_id, season='2023-24', n_games=5):
+    """
+    Fetches the last N games for a given team to calculate form metrics.
+    """
+    try:
+        log = teamgamelog.TeamGameLog(team_id=team_id, season=season)
+        df = log.get_data_frames()[0]
+        # Team game log is returned in reverse chronological order (newest first)
+        recent_games = df.head(n_games)
+        
+        if recent_games.empty:
+            return None
+            
+        wins = recent_games['WL'].value_counts().get('W', 0)
+        losses = recent_games['WL'].value_counts().get('L', 0)
+        avg_pts_for = recent_games['PTS'].mean()
+        # To get avg pts against, we can calculate it from PTS and PLUS_MINUS
+        avg_pts_against = (recent_games['PTS'] - recent_games['PLUS_MINUS']).mean()
+        
+        return {
+            'team_id': team_id,
+            f'last_{n_games}_w': wins,
+            f'last_{n_games}_l': losses,
+            f'last_{n_games}_pts_for': round(avg_pts_for, 1),
+            f'last_{n_games}_pts_against': round(avg_pts_against, 1),
+            f'last_{n_games}_net_rtg': round(recent_games['PLUS_MINUS'].mean(), 1)
+        }
+    except Exception as e:
+        print(f"Error fetching form for team {team_id}: {e}")
+        return None
 
-# Find the schedule table
-table = soup.find("table", id="schedule")
+def main():
+    # 1. Fetch Today's Games
+    est = pytz.timezone('US/Eastern')
+    today = datetime.now(est)
+    
+    games_df = get_today_games(today)
+    
+    # Ensure data/raw directory exists
+    os.makedirs('data/raw', exist_ok=True)
+    date_str = today.strftime('%Y-%m-%d')
+    
+    if games_df is not None and not games_df.empty:
+        games_path = f"data/raw/games_{date_str}.csv"
+        games_df.to_csv(games_path, index=False)
+        print(f"Saved {len(games_df)} games to {games_path}")
+        
+        # 2. Fetch Team Form for all teams playing today
+        teams_playing = set(games_df['HOME_TEAM_ID'].tolist() + games_df['VISITOR_TEAM_ID'].tolist())
+        
+        form_data = []
+        # Current season (update as needed)
+        current_season = '2023-24' 
+        # For a production app in March 2026, you would use '2025-26'. 
+        # Let's dynamically set it based on current date
+        if today.month > 8:
+            current_season = f"{today.year}-{str(today.year + 1)[2:]}"
+        else:
+            current_season = f"{today.year - 1}-{str(today.year)[2:]}"
+            
+        for team_id in teams_playing:
+            form = get_team_form(team_id, season=current_season)
+            if form:
+                form_data.append(form)
+            time.sleep(0.6) # Rate limiting mitigation for nba_api
+            
+        if form_data:
+            form_df = pd.DataFrame(form_data)
+            # add date to form df
+            form_df['date'] = date_str
+            form_path = f"data/raw/form_{date_str}.csv"
+            form_df.to_csv(form_path, index=False)
+            print(f"Saved team form features to {form_path}")
 
-# Extract headers
-headers = [th.get_text() for th in table.find("thead").find_all("th")][1:]  # skip rank column
-
-# Extract game rows
-data = []
-for row in table.find("tbody").find_all("tr"):
-    if row.get("class") and "thead" in row.get("class"):
-        continue  # skip sub-headers inside tbody
-    cells = [td.get_text() for td in row.find_all("td")]
-    if cells:
-        data.append(cells)
-
-# Create DataFrame
-df = pd.DataFrame(data, columns=headers)
-# print(f"DataFrame content:\n{df}")
-# print(f"DataFrame shape:\n{df.shape}")
-
-# Save to CSV
-output_path = "/Users/junghoonkim/nba-predictor/data/raw/nba_2023_october_games.csv"
-
-try:
-    os.makedirs(os.path.dirname(output_path), exist_ok=True)
-    df.to_csv(output_path, index=False)
-    print(f"Saved {len(df)} games to {output_path}")
-except Exception as e:
-    print("Failed to save CSV file:", e)
-
-# print(f"Current working directory: {os.getcwd()}")
+if __name__ == "__main__":
+    main()
