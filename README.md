@@ -33,8 +33,6 @@ The project follows a modern ELT (Extract, Load, Transform) paradigm:
    * Cleaned Parquet files are written back to a curated S3 bucket.
 4. **Serve & Visualize:** A **Streamlit** dashboard reads the curated Parquet files directly from S3, rendering interactive matchup cards, odds comparisons, and team trend visualizations.
 
-*(Insert Architecture Diagram Here)*
-
 ## 🗄️ Data Model (V1)
 
 The dbt project transforms raw data into the following core analytic tables:
@@ -61,4 +59,4 @@ If you'd like to run the ingestion scripts locally:
 
 ## 📬 Contact & Portfolio
 *   **Author**: Junghoon Kim (junghoon_kim98@berkeley.edu)
-*   **LinkedIn**: [Your LinkedIn URL Here]
+*   **LinkedIn**: https://www.linkedin.com/in/junghoon-kim-07809b217/
