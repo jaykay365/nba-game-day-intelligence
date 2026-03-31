@@ -8,7 +8,9 @@
 
 An end-to-end, automated data pipeline and interactive decision-support dashboard for NBA betting. 
 
-This project aggregates daily NBA matchups, team form metrics, real-time betting odds, and injury reports to provide a centralized hub for pre-game research. **Note:** This tool provides data-driven situational insights, not explicit gambling advice or picks.
+This project aggregates daily NBA matchups, team form metrics, real-time betting odds, and injury reports to provide a centralized hub for pre-game research. 
+
+**Note:** This tool provides data-driven situational insights, not explicit gambling advice or picks.
 
 ---
 

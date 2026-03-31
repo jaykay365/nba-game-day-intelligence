@@ -17,7 +17,17 @@ def get_today_games(target_date=None):
     date_str = target_date.strftime('%Y-%m-%d')
     print(f"Fetching games for {date_str}...")
     
-    board = scoreboardv2.ScoreboardV2(game_date=date_str)
+    custom_headers = {
+        'Host': 'stats.nba.com',
+        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
+        'Accept': 'application/json, text/plain, */*',
+        'Accept-Language': 'en-US,en;q=0.5',
+        'Accept-Encoding': 'gzip, deflate, br',
+        'Connection': 'keep-alive',
+        'Referer': 'https://www.nba.com/',
+    }
+    
+    board = scoreboardv2.ScoreboardV2(game_date=date_str, headers=custom_headers, timeout=60)
     games_df = board.get_data_frames()[0]
     
     if games_df.empty:
@@ -47,7 +57,13 @@ def get_team_form(team_id, season='2023-24', n_games=5):
     Fetches the last N games for a given team to calculate form metrics.
     """
     try:
-        log = teamgamelog.TeamGameLog(team_id=team_id, season=season)
+        custom_headers = {
+            'Host': 'stats.nba.com',
+            'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
+            'Accept': 'application/json, text/plain, */*',
+            'Referer': 'https://www.nba.com/',
+        }
+        log = teamgamelog.TeamGameLog(team_id=team_id, season=season, headers=custom_headers, timeout=60)
         df = log.get_data_frames()[0]
         # Team game log is returned in reverse chronological order (newest first)
         recent_games = df.head(n_games)

@@ -16,7 +16,11 @@ def upload_to_s3(local_dir, bucket_name, s3_prefix=""):
     except Exception as e:
         print(f"Bucket {bucket_name} not found or you don't have access. Attempting to create...")
         try:
-            s3_client.create_bucket(Bucket=bucket_name)
+            region = boto3.session.Session().region_name
+            if region and region != 'us-east-1':
+                s3_client.create_bucket(Bucket=bucket_name, CreateBucketConfiguration={'LocationConstraint': region})
+            else:
+                s3_client.create_bucket(Bucket=bucket_name)
             print(f"Created bucket {bucket_name}")
         except Exception as create_err:
             print(f"Failed to create bucket: {create_err}")
@@ -44,5 +48,5 @@ def upload_to_s3(local_dir, bucket_name, s3_prefix=""):
     print(f"Successfully uploaded {files_uploaded} files to s3://{bucket_name}/")
 
 if __name__ == "__main__":
-    bucket_name = "nba-dashboard-raw-data-12345"  # You may need to change this globally unique bucket name
+    bucket_name = "nba-dashboard-raw-data-jhk"  
     upload_to_s3(local_dir="data/raw", bucket_name=bucket_name, s3_prefix="raw/")

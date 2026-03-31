@@ -1,0 +1,11 @@
+nba_dbt:
+  target: dev
+  outputs:
+    dev:
+      type: athena
+      s3_staging_dir: s3://nba-dashboard-athena-results-jhk/dbt/
+      region_name: us-west-2
+      schema: nba_dashboard_db
+      database: awsdatacatalog
+      threads: 4
+      work_group: primary
