@@ -1,64 +1,148 @@
-# NBA Betting Intelligence Dashboard
+<div align="center">
+  
+# 🏀 NBA Game Day Intelligence Platform
 
 [![Python](https://img.shields.io/badge/Python-3.9%2B-blue.svg)](https://www.python.org/)
-[![AWS](https://img.shields.io/badge/AWS-S3%20%7C%20Athena%20%7C%20Glue-orange.svg)](https://aws.amazon.com/)
+[![AWS](https://img.shields.io/badge/AWS-S3%20%7C%20Athena%20%7C%20Glue-232F3E.svg?logo=amazon-aws)](https://aws.amazon.com/)
 [![dbt](https://img.shields.io/badge/dbt-Data%20Build%20Tool-FF69B4.svg)](https://www.getdbt.com/)
 [![Streamlit](https://img.shields.io/badge/Streamlit-Dashboard-FF4B4B.svg)](https://streamlit.io/)
-[![ETL](https://img.shields.io/badge/Pipeline-GitHub%20Actions-green.svg)](https://github.com/features/actions)
+[![ETL/Orchestration](https://img.shields.io/badge/Pipeline-GitHub%20Actions-2088FF.svg?logo=github-actions)](https://github.com/features/actions)
 
-An end-to-end, automated data pipeline and interactive decision-support dashboard for NBA betting. 
+An automated, end-to-end data pipeline and interactive decision-support dashboard for daily NBA betting.
 
-This project aggregates daily NBA matchups, team form metrics, real-time betting odds, and injury reports to provide a centralized hub for pre-game research. 
-
-**Note:** This tool provides data-driven situational insights, not explicit gambling advice or picks.
+</div>
 
 ---
 
-## 🎯 Project Objectives
+## 🎯 Project Overview & Business Value
 
-As a Data Scientist/Data Engineer, I built this project to demonstrate proficiency in:
-*   **Data Engineering & ETL:** Building automated Python pipelines to scrape and ingest messy web data and API responses.
-*   **Cloud Architecture:** Utilizing AWS (S3, Athena, Glue) for scalable data storage and serverless querying.
-*   **Analytics Engineering:** Utilizing **dbt (data build tool)** to create modular, tested, and documented SQL data models.
-*   **Data Product Development:** Designing and deploying a fast, interactive **Streamlit** application that translates raw query results into actionable visual insights for the end user.
-*   **CI/CD Automation:** Orchestrating daily data refreshes and transformations using **GitHub Actions**.
+This project provides a centralized intelligence hub for pre-game NBA research by aggregating daily matchups, real-time betting odds, injury reports, and long-term team form metrics. 
 
-## 🏗️ High-Level Architecture
+As a **Data Engineer and Analytics Professional**, I built this end-to-end data product to demonstrate my ability to:
+- **Build resilient ETL/ELT pipelines** to extract dirty, inconsistent data from disparate APIs and websites.
+- **Design decoupled Cloud infrastructure** on AWS using serverless services (S3, Athena, Glue) for scalable, cost-effective data warehousing.
+- **Implement Analytics Engineering best practices** using **dbt (data build tool)** for modular, tested, and documented SQL transformation.
+- **Deliver actionable business intelligence** via a low-latency, dynamic frontend UI that democratizes the underlying data.
 
-The project follows a modern ELT (Extract, Load, Transform) paradigm:
+---
 
-1. **Ingest (Extract):** Scheduled Python scripts fetch daily schedule/form (`nba_api`), scrape injury reports (BeautifulSoup), and request betting lines (The Odds API).
-2. **Store (Load):** Raw JSON and CSV data are loaded into an **AWS S3** bucket (Data Lake).
-3. **Transform (dbt & AWS Athena):** 
-   * **AWS Glue** crawls the raw S3 bucket to create an external table catalog.
-   * **dbt** executes SQL models via **AWS Athena** to clean, join, and aggregate the raw data into a dimensional model (e.g., `daily_slate` table).
-   * Cleaned Parquet files are written back to a curated S3 bucket.
-4. **Serve & Visualize:** A **Streamlit** dashboard reads the curated Parquet files directly from S3, rendering interactive matchup cards, odds comparisons, and team trend visualizations.
+## 📸 Product Demo
 
-## 🗄️ Data Model (V1)
+![NBA Dashboard Demo](assets/demo.png)
 
-The dbt project transforms raw data into the following core analytic tables:
-*   `stg_games`: Game dates, times, and participating teams.
-*   `stg_odds`: Moneyline, spread, and total points with timestamps.
-*   `stg_injuries`: Player availability status (out/questionable/probable).
-*   `fct_team_form`: Rolling 5-game performance features (win %, net rating, avg points for/against).
-*   **`marts_daily_slate`**: The core denormalized table joining the above features, powering the Streamlit frontend.
+*The frontend application querying the AWS Athena analytics catalog in real-time, providing an at-a-glance view of daily NBA games, current betting lines, and critical injury reports.*
+
+---
+
+## 🏗️ System Architecture
+
+The ecosystem embraces a modern **ELT (Extract, Load, Transform)** paradigm, decoupling data ingestion from downstream analytical processing.
+
+```mermaid
+graph LR
+    subgraph Data Sources
+        A[🏀 nba_api<br>Schedule/Form]
+        B[🏥 Web Scraping<br>Injury Reports]
+        C[📈 The Odds API<br>Betting Lines]
+    end
+
+    subgraph AWS Data Lake & Processing
+        D[(S3 Raw Bucket<br>JSON/CSV)]
+        E{AWS Glue<br>Data Catalog}
+        F((AWS Athena<br>Serverless SQL))
+        
+        G[dbt Core<br>Transformation Layer]
+        H[(S3 Curated Bucket<br>Parquet)]
+    end
+
+    subgraph Presentation View
+        I[💻 Streamlit UI<br>Decision Support]
+    end
+
+    A -- Python Scripts --> D
+    B -- Python Scripts --> D
+    C -- Python Scripts --> D
+    
+    D --> E
+    E --> F
+    F <--> G
+    G -- "Creates Dimensional Models" --> H
+    H --> I
+
+    classDef aws fill:#FF9900,stroke:#232F3E,stroke-width:2px,color:black
+    classDef tools fill:#f9f6f6,stroke:#333,stroke-width:2px,color:black
+    class D,E,F,H aws
+    class A,B,C,G,I tools
+```
+
+## 🛠️ Core Technologies
+
+*   **Ingestion & Scraping:** Python 3, `requests`, `BeautifulSoup4`, `pandas`
+*   **Data Lake / Storage:** Amazon S3 (Raw / Curated Tiers)
+*   **Serverless Query Engine:** Amazon Athena, AWS Glue Data Catalog
+*   **Data Transformation:** dbt Core (SQL modeling, documentation, data testing)
+*   **Data Visualization & App Serving:** Streamlit
+*   **Automation:** Planned GitHub Actions for daily ELT orchestration
+
+---
+
+## 🗄️ Dimensional Data Modeling
+
+The raw JSON/CSV dumps are transformed into a clean dimensional model serving the application layer. Data quality and lineage are tracked within the associated `dbt` project.
+
+- **Staging Layer (`stg_games`, `stg_odds`, `stg_injuries`)**: Type casting, basic string cleansing, standardizing timestamps.
+- **Fact / Intermediate Layers (`fct_team_form`)**: Aggregated metrics combining rolling historical performance (e.g., last 5 games net rating, pace, offensive rating).
+- **Mart Layer (`marts_daily_slate`)**: The core, denormalized presentation table dynamically queried by the Streamlit application to ensure sub-second UI load times.
+
+---
+
+## 💡 Key Challenges & Solutions
+
+1. **Schema Evolution & Changing APIs**: 
+   * *Problem*: Inconsistent data schemas from web scraping HTML tables natively subject to change. 
+   * *Solution*: Implemented defensive python parsing logic and relegated strict type enforcement to the `dbt` models, ensuring downstream pipelines fail gracefully when upstream schemas drift.
+2. **Serverless Big Data Integration**:
+   * *Problem*: Loading data into dashboards cleanly using cloud-native tools without excessive fixed infrastructure costs.
+   * *Solution*: Utilized `boto3` to interface directly with AWS Athena. Built a polling mechanism inside the Python application layer to retrieve asynchronous Athena query results seamlessly from S3.
+3. **Optimized Latency**:
+   * *Problem*: Athena queries can take seconds to initialize, frustrating end users.
+   * *Solution*: Stored final dbt artifacts as compressed `Parquet` files instead of native CSVs and implemented Streamlit's `@st.cache_data` decorators with intelligent TTLs (Time to Live) to prevent redundant AWS billing and deliver instant dashboard re-loads.
+
+---
 
 ## 🚀 Fast Forward: Running Locally
 
-If you'd like to run the ingestion scripts locally:
+Want to inspect the Python application or run the data pipeline locally?
 
-1. Clone the repository: `git clone https://github.com/jaykay365/nba-game-day-intelligence.git`
-2. Create and activate a virtual environment: `python -m venv venv && source venv/bin/activate`
-3. Install dependencies: `pip install -r requirements.txt`
-4. Set your environment variables in a `.env` file (e.g., `ODDS_API_KEY`).
-5. Run the web scrapers:
+1. **Clone the repository:** 
+   ```bash
+   git clone https://github.com/jaykay365/nba-game-day-intelligence.git
+   cd NBA_Predictor
+   ```
+2. **Setup your environment:** 
+   ```bash
+   python3 -m venv venv 
+   source venv/bin/activate
+   pip install -r requirements.txt
+   ```
+3. **Configure Secrets:** 
+   * Create a `.env` file referencing your `ODDS_API_KEY` and any necessary AWS credentials (`AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`).
+4. **Trigger the Data Ingestion Pipeline:**
    ```bash
    python scripts/scrape_games.py
    python scripts/scrape_injuries.py
    python scripts/scrape_odds.py
    ```
+5. **Launch the Dashboard:**
+   ```bash
+   streamlit run app.py
+   ```
+
+---
 
 ## 📬 Contact & Portfolio
-*   **Author**: Junghoon Kim (junghoon_kim98@berkeley.edu)
-*   **LinkedIn**: https://www.linkedin.com/in/junghoon-kim-07809b217/
+*   **Author**: Junghoon Kim
+*   **Email**: [junghoon_kim98@berkeley.edu](mailto:junghoon_kim98@berkeley.edu)
+*   **LinkedIn**: [Junghoon Kim Profile](https://www.linkedin.com/in/junghoon-kim-07809b217/)
+
+Thank you for visiting! Feel free to reach out with any questions about the data infrastructure or underlying codebase.
