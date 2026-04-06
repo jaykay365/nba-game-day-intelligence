@@ -90,7 +90,11 @@ def get_daily_slate():
     
     query_id = response['QueryExecutionId']
     
-    with st.spinner(f"Synchronizing with April 5th Intelligence..."):
+    display_date = datetime.strptime(today_str, '%Y-%m-%d').strftime('%B %-d').replace(' %-d', f" {int(datetime.strptime(today_str, '%Y-%m-%d').strftime('%d'))}")
+    if os.name != 'nt': # Unix-like
+        display_date = datetime.strptime(today_str, '%Y-%m-%d').strftime('%B %-d')
+        
+    with st.spinner(f"Synchronizing with {display_date} Intelligence..."):
         while True:
             status = client.get_query_execution(QueryExecutionId=query_id)
             state = status['QueryExecution']['Status']['State']
@@ -105,9 +109,35 @@ def get_daily_slate():
         
         # If no games for today, fallback to latest available to show *something*
         if df.empty:
-            st.info("No games scheduled for today. Fetching latest historical data...")
-            query_latest = "SELECT * FROM nba_dashboard_db.marts_daily_slate ORDER BY game_date DESC LIMIT 15"
-            # ... process latest ... (for now we just return empty if today is empty)
+            st.info(f"No games scheduled for {display_date}. Fetching latest historical data...")
+            query_latest = "SELECT * FROM nba_dashboard_db.marts_daily_slate WHERE game_date = (SELECT MAX(game_date) FROM nba_dashboard_db.marts_daily_slate)"
+            response_latest = client.start_query_execution(
+                QueryString=query_latest,
+                QueryExecutionContext={'Database': 'nba_dashboard_db'},
+                ResultConfiguration={'OutputLocation': 's3://nba-dashboard-athena-results-jhk/streamlit/'}
+            )
+            query_id_latest = response_latest['QueryExecutionId']
+            
+            while True:
+                status_latest = client.get_query_execution(QueryExecutionId=query_id_latest)
+                state_latest = status_latest['QueryExecution']['Status']['State']
+                if state_latest in ['SUCCEEDED', 'FAILED', 'CANCELLED']:
+                    break
+                time.sleep(1)
+                
+            if state_latest == 'SUCCEEDED':
+                s3_key_latest = f"streamlit/{query_id_latest}.csv"
+                obj_latest = s3_client.get_object(Bucket="nba-dashboard-athena-results-jhk", Key=s3_key_latest)
+                try:
+                    df = pd.read_csv(io.BytesIO(obj_latest['Body'].read()))
+                    if not df.empty:
+                        latest_date_str = str(df['game_date'].iloc[0])
+                        st.warning(f"🔄 Showing latest available data: {latest_date_str}")
+                except Exception as e:
+                    pass
+            else:
+                st.error("Fallback Data Retrieval Failed.")
+                
         return df
     else:
         st.error(f"Data Retrieval Failed: {status['QueryExecution']['Status']['StateChangeReason']}")
@@ -117,8 +147,8 @@ def main():
     df = get_daily_slate()
     
     if df.empty:
-        st.info("Searching for scheduled matchups... No active data found for today.")
-        st.caption("Tip: Run the data pipeline to fetch the latest April 5th slate.")
+        st.info("Searching for scheduled matchups... No active data found in the warehouse.")
+        st.caption("Tip: Run the data pipeline to fetch the latest slate.")
         return
 
     # Helper for logo URLs

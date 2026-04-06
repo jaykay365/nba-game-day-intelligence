@@ -46,8 +46,15 @@ def main():
 
     print(f"\n==========================================")
     print(f"Pipeline Execution Complete.")
-    print(f"Next Step: Trigger dbt run for analytics.")
     print(f"==========================================")
+    
+    print(f"\n>>> Triggering dbt models update...")
+    try:
+        subprocess.run(["dbt", "run", "--project-dir", "nba_dbt", "--profiles-dir", "nba_dbt"], check=True)
+        print("✅ dbt models successfully updated.")
+    except Exception as e:
+        print(f"⚠️ dbt run failed: {e}")
+        print("Please run `dbt run` manually in the nba_dbt directory.")
 
 if __name__ == "__main__":
     main()
