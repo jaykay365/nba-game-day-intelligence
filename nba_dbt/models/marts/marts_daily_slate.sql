@@ -38,6 +38,8 @@ select
     g.game_status,
     g.home_team,
     g.away_team,
+    g.home_team_id,
+    g.away_team_id,
     o.bookmaker,
     o.moneyline_home,
     o.moneyline_away,
