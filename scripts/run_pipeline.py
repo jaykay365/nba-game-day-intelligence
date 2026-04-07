@@ -4,12 +4,19 @@ import sys
 from datetime import datetime
 import pytz
 
+def get_python_executable():
+    """Returns the path to the virtual environment python if it exists, else sys.executable."""
+    venv_python = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'venv', 'bin', 'python')
+    if os.path.exists(venv_python):
+        return venv_python
+    return sys.executable
+
 def run_script(script_name):
     """Runs a python script as a subprocess and captures output."""
     print(f"\n>>> Running {script_name}...")
     try:
-        # Pass the same python executable being used
-        result = subprocess.run([sys.executable, f"scripts/{script_name}"], 
+        python_exe = get_python_executable()
+        result = subprocess.run([python_exe, f"scripts/{script_name}"], 
                                 capture_output=True, text=True, check=True)
         print(result.stdout)
         return True

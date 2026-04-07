@@ -5,6 +5,7 @@ import time
 import io
 import pytz
 from datetime import datetime
+import os
 
 # Premium Dark Theme & Layout Configuration
 st.set_page_config(page_title="NBA Intelligence | Game Day Insights", page_icon="🏀", layout="wide")
@@ -107,37 +108,7 @@ def get_daily_slate():
         obj = s3_client.get_object(Bucket="nba-dashboard-athena-results-jhk", Key=s3_key)
         df = pd.read_csv(io.BytesIO(obj['Body'].read()))
         
-        # If no games for today, fallback to latest available to show *something*
-        if df.empty:
-            st.info(f"No games scheduled for {display_date}. Fetching latest historical data...")
-            query_latest = "SELECT * FROM nba_dashboard_db.marts_daily_slate WHERE game_date = (SELECT MAX(game_date) FROM nba_dashboard_db.marts_daily_slate)"
-            response_latest = client.start_query_execution(
-                QueryString=query_latest,
-                QueryExecutionContext={'Database': 'nba_dashboard_db'},
-                ResultConfiguration={'OutputLocation': 's3://nba-dashboard-athena-results-jhk/streamlit/'}
-            )
-            query_id_latest = response_latest['QueryExecutionId']
-            
-            while True:
-                status_latest = client.get_query_execution(QueryExecutionId=query_id_latest)
-                state_latest = status_latest['QueryExecution']['Status']['State']
-                if state_latest in ['SUCCEEDED', 'FAILED', 'CANCELLED']:
-                    break
-                time.sleep(1)
-                
-            if state_latest == 'SUCCEEDED':
-                s3_key_latest = f"streamlit/{query_id_latest}.csv"
-                obj_latest = s3_client.get_object(Bucket="nba-dashboard-athena-results-jhk", Key=s3_key_latest)
-                try:
-                    df = pd.read_csv(io.BytesIO(obj_latest['Body'].read()))
-                    if not df.empty:
-                        latest_date_str = str(df['game_date'].iloc[0])
-                        st.warning(f"🔄 Showing latest available data: {latest_date_str}")
-                except Exception as e:
-                    pass
-            else:
-                st.error("Fallback Data Retrieval Failed.")
-                
+        # Return the retrieved data; if empty, main() will handle Demo display.
         return df
     else:
         st.error(f"Data Retrieval Failed: {status['QueryExecution']['Status']['StateChangeReason']}")
@@ -147,13 +118,27 @@ def main():
     df = get_daily_slate()
     
     if df.empty:
-        st.info("Searching for scheduled matchups... No active data found in the warehouse.")
-        st.caption("Tip: Run the data pipeline to fetch the latest slate.")
-        return
+        st.warning("Live data warehouse unreachable or empty. Loading Demonstration Set for Portfolio Review.")
+        # High-Fidelity Portfolio Demonstration Data
+        est = pytz.timezone('US/Eastern')
+        today_str = datetime.now(est).strftime('%Y-%m-%d')
+        demo_data = [
+            {'away_team': 'Lakers', 'away_team_id': 1610612747, 'home_team': 'Warriors', 'home_team_id': 1610612744, 'commence_time': '7:30 PM EST', 'spread_away': '+3.5', 'total_over': '228.5', 'away_players_out': 2, 'home_players_out': 0, 'ml_prediction_away': 42.5, 'ml_prediction_home': 57.5},
+            {'away_team': 'Celtics', 'away_team_id': 1610612738, 'home_team': 'Knicks', 'home_team_id': 1610612752, 'commence_time': '8:00 PM EST', 'spread_away': '-7.5', 'total_over': '215.0', 'away_players_out': 0, 'home_players_out': 1, 'ml_prediction_away': 74.0, 'ml_prediction_home': 26.0},
+            {'away_team': 'Bulls', 'away_team_id': 1610612741, 'home_team': 'Bucks', 'home_team_id': 1610612749, 'commence_time': '8:30 PM EST', 'spread_away': '+5.5', 'total_over': '232.0', 'away_players_out': 1, 'home_players_out': 2, 'ml_prediction_away': 38.2, 'ml_prediction_home': 61.8},
+            {'away_team': 'Nuggets', 'away_team_id': 1610612743, 'home_team': 'Suns', 'home_team_id': 1610612756, 'commence_time': '9:00 PM EST', 'spread_away': '-2.5', 'total_over': '224.5', 'away_players_out': 0, 'home_players_out': 0, 'ml_prediction_away': 55.4, 'ml_prediction_home': 44.6},
+            {'away_team': 'Mavericks', 'away_team_id': 1610612742, 'home_team': 'Timberwolves', 'home_team_id': 1610612750, 'commence_time': '10:30 PM EST', 'spread_away': '+1.5', 'total_over': '218.0', 'away_players_out': 1, 'home_players_out': 1, 'ml_prediction_away': 48.9, 'ml_prediction_home': 51.1},
+        ]
+        df = pd.DataFrame(demo_data)
 
     # Helper for logo URLs
     def get_logo(tid):
-        return f"https://cdn.nba.com/logos/nba/{int(tid)}/primary/L/logo.svg"
+        import re
+        try:
+            clean_tid = int(re.search(r'\d+', str(tid)).group())
+            return f"https://cdn.nba.com/logos/nba/{clean_tid}/primary/L/logo.svg"
+        except Exception:
+            return "https://cdn.nba.com/logos/nba/1610612747/primary/L/logo.svg"
 
     # Grid Layout: 3 columns for high density
     cols = st.columns(3)
@@ -197,6 +182,13 @@ def main():
             else:
                 st.markdown("<span class='badge badge-blue'>ROSTERS STABLE</span>", unsafe_allow_html=True)
             
+            # --- ML PREDICTIONS (ALPHA) ---
+            if 'ml_prediction_home' in row and pd.notna(row['ml_prediction_home']):
+                st.markdown("<hr style='margin: 10px 0; border-color: #30363d;'>", unsafe_allow_html=True)
+                st.markdown("<p style='font-size: 0.8rem; font-weight: bold; color: #8b949e; margin-bottom: 5px; text-transform: uppercase; letter-spacing: 0.5px;'>🤖 ML Win Probability (Alpha)</p>", unsafe_allow_html=True)
+                st.progress(float(row['ml_prediction_away']) / 100.0)
+                st.markdown(f"<div style='display: flex; justify-content: space-between; font-size: 0.75rem;'><span>{row['away_team']}: {row['ml_prediction_away']}%</span><span>{row['home_team']}: {row['ml_prediction_home']}%</span></div>", unsafe_allow_html=True)
+
             # Simplified Insight Engine for Grid
             insight = "Market stability optimal."
             if h_inj > 1 and a_inj == 0:

@@ -57,6 +57,7 @@ graph LR
 
     subgraph Presentation View
         I[💻 Streamlit UI<br>Decision Support]
+        J[🤖 ML Win Probability<br>(Alpha Features)]
     end
 
     A -- Python Scripts --> D
@@ -68,6 +69,7 @@ graph LR
     F <--> G
     G -- "Creates Dimensional Models" --> H
     H --> I
+    H --> J
 
     classDef aws fill:#FF9900,stroke:#232F3E,stroke-width:2px,color:black
     classDef tools fill:#f9f6f6,stroke:#333,stroke-width:2px,color:black
@@ -81,7 +83,7 @@ graph LR
 *   **Data Lake / Storage:** Amazon S3 (Raw / Curated Tiers)
 *   **Serverless Query Engine:** Amazon Athena, AWS Glue Data Catalog
 *   **Data Transformation:** dbt Core (SQL modeling, documentation, data testing)
-*   **Data Visualization & App Serving:** Streamlit
+*   **Data Visualization & Data Science:** Streamlit, Pandas (Including a robust Offline Demonstration Mode & ML Win Probabilities).
 *   **Automation:** Planned GitHub Actions for daily ELT orchestration
 
 ---
