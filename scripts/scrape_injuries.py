@@ -1,70 +1,87 @@
+"""
+Extract NBA injury reports from CBS Sports via web scraping.
+
+Parses the CBS Sports injury page for all NBA teams, extracting player name,
+position, injury status, and last update date.
+
+Outputs: data/raw/injuries_{date}.csv
+"""
 import os
+import sys
+import logging
+
 import requests
 from bs4 import BeautifulSoup
 import pandas as pd
-from datetime import datetime
 import pytz
+from datetime import datetime
 
-def scrape_cbs_injuries():
-    print("Scraping injuries from CBS Sports...")
-    url = "https://www.cbssports.com/nba/injuries/"
-    headers = {
-        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/91.0.4472.124 Safari/537.36"
-    }
-    
-    response = requests.get(url, headers=headers)
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from config import CBS_INJURIES_URL, RAW_DIR
+
+logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
+log = logging.getLogger(__name__)
+
+HEADERS = {
+    "User-Agent": (
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+        "(KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
+    )
+}
+
+
+def scrape_injuries() -> pd.DataFrame | None:
+    """Scrape the CBS Sports NBA injury page."""
+    log.info("Scraping injuries from CBS Sports...")
+
+    response = requests.get(CBS_INJURIES_URL, headers=HEADERS, timeout=30)
     if response.status_code != 200:
-        print(f"Failed to fetch CBS Sports injuries. Status code: {response.status_code}")
+        log.error("CBS Sports returned status %d", response.status_code)
         return None
-        
+
     soup = BeautifulSoup(response.content, "html.parser")
-    teams_divs = soup.find_all("div", class_="TableBaseWrapper")
-    
-    injuries_data = []
-    
-    for div in teams_divs:
-        # Extract team name
-        team_name_tag = div.find("span", class_="TeamName")
-        if not team_name_tag:
+    team_divs = soup.find_all("div", class_="TableBaseWrapper")
+
+    injuries = []
+    for div in team_divs:
+        team_tag = div.find("span", class_="TeamName")
+        if not team_tag:
             continue
-        team_name = team_name_tag.get_text(strip=True)
-        
-        # Extract injury table rows
-        rows = div.find("tbody").find_all("tr")
-        for row in rows:
+        team_name = team_tag.get_text(strip=True)
+
+        tbody = div.find("tbody")
+        if not tbody:
+            continue
+
+        for row in tbody.find_all("tr"):
             cols = row.find_all("td")
             if len(cols) >= 4:
-                # 0: Player, 1: Position, 2: Updated, 3: Injury/Status
-                player_name = cols[0].get_text(strip=True)
-                position = cols[1].get_text(strip=True)
-                updated = cols[2].get_text(strip=True)
-                status = cols[3].get_text(strip=True)
-                
-                injuries_data.append({
+                injuries.append({
                     "Team": team_name,
-                    "Player": player_name,
-                    "Position": position,
-                    "Updated": updated,
-                    "Status": status
+                    "Player": cols[0].get_text(strip=True),
+                    "Position": cols[1].get_text(strip=True),
+                    "Updated": cols[2].get_text(strip=True),
+                    "Status": cols[3].get_text(strip=True),
                 })
-                
-    return pd.DataFrame(injuries_data)
+
+    log.info("Found %d injury records across %d teams", len(injuries), len(team_divs))
+    return pd.DataFrame(injuries) if injuries else None
+
 
 def main():
-    est = pytz.timezone('US/Eastern')
-    today = datetime.now(est)
-    date_str = today.strftime('%Y-%m-%d')
-    
-    df = scrape_cbs_injuries()
-    
+    est = pytz.timezone("US/Eastern")
+    date_str = datetime.now(est).strftime("%Y-%m-%d")
+    os.makedirs(RAW_DIR, exist_ok=True)
+
+    df = scrape_injuries()
     if df is not None and not df.empty:
-        os.makedirs('data/raw', exist_ok=True)
-        df['scrape_date'] = date_str
-        output_path = f"data/raw/injuries_{date_str}.csv"
-        df.to_csv(output_path, index=False)
-        print(f"Saved {len(df)} injuries to {output_path}")
+        df["scrape_date"] = date_str
+        path = os.path.join(RAW_DIR, f"injuries_{date_str}.csv")
+        df.to_csv(path, index=False)
+        log.info("Saved %d injuries to %s", len(df), path)
     else:
-        print("No injuries found or scraping failed.")
+        log.warning("No injuries found or scraping failed")
+
 
 if __name__ == "__main__":
     main()

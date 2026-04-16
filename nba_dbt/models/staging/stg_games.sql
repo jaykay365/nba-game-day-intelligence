@@ -7,10 +7,10 @@ renamed as (
         game_id as game_id,
         cast(game_date_est as date) as game_date,
         game_status_text as game_status,
-        home_team_id as home_team_id,
-        visitor_team_id as away_team_id,
-        home_team as home_team,
-        away_team as away_team
+        cast(home_team_id as bigint) as home_team_id,
+        cast(visitor_team_id as bigint) as away_team_id,
+        upper(trim(home_team)) as home_team_abbr,
+        upper(trim(away_team)) as away_team_abbr
     from source
 )
 
