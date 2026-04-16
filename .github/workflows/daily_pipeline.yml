@@ -1,0 +1,67 @@
+name: Daily NBA Data Pipeline
+
+on:
+  schedule:
+    # Run at 11:00 AM ET (3:00 PM UTC) — before most game days
+    - cron: '0 15 * * *'
+  workflow_dispatch: # Allow manual triggers
+
+env:
+  PYTHON_VERSION: '3.11'
+  AWS_REGION: us-west-2
+
+jobs:
+  run-pipeline:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: 'pip'
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Run extraction — NBA Games
+        run: python scripts/scrape_games.py
+
+      - name: Run extraction — Betting Odds
+        env:
+          ODDS_API_KEY: ${{ secrets.ODDS_API_KEY }}
+        run: python scripts/scrape_odds.py
+
+      - name: Run extraction — Injury Reports
+        run: python scripts/scrape_injuries.py
+
+      - name: Load — Upload to S3 Data Lake
+        run: python scripts/upload_to_s3.py
+
+      - name: Transform — dbt run
+        run: |
+          pip install dbt-athena-community
+          dbt run --project-dir nba_dbt --profiles-dir nba_dbt
+
+      - name: Test — dbt test
+        run: dbt test --project-dir nba_dbt --profiles-dir nba_dbt
+        continue-on-error: true
+
+      - name: Pipeline summary
+        if: always()
+        run: |
+          echo "## Pipeline Run Summary" >> $GITHUB_STEP_SUMMARY
+          echo "- **Date**: $(TZ='America/New_York' date '+%Y-%m-%d %H:%M %Z')" >> $GITHUB_STEP_SUMMARY
+          echo "- **Data files**: $(ls data/raw/*.csv 2>/dev/null | wc -l) CSVs extracted" >> $GITHUB_STEP_SUMMARY
+          echo "- **Status**: ${{ job.status }}" >> $GITHUB_STEP_SUMMARY

@@ -17,6 +17,7 @@ data/
 
 # IDEs and Editors
 .vscode/
+.idea/
 *.swp
 *.swo
 

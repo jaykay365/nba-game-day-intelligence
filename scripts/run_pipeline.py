@@ -1,67 +1,97 @@
+"""
+Orchestrator for the NBA Game Day Intelligence data pipeline.
+
+Executes the full ELT sequence:
+  1. Extract — Scrape games, odds, and injuries
+  2. Load — Upload raw CSVs to S3 data lake
+  3. Transform — Run dbt models (staging → mart)
+"""
 import subprocess
 import os
 import sys
+import logging
 from datetime import datetime
 import pytz
 
-def get_python_executable():
-    """Returns the path to the virtual environment python if it exists, else sys.executable."""
-    venv_python = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'venv', 'bin', 'python')
-    if os.path.exists(venv_python):
-        return venv_python
-    return sys.executable
+logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
+log = logging.getLogger(__name__)
 
-def run_script(script_name):
-    """Runs a python script as a subprocess and captures output."""
-    print(f"\n>>> Running {script_name}...")
+PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+
+def get_python():
+    """Resolve the Python executable (prefer venv)."""
+    venv = os.path.join(PROJECT_ROOT, "venv", "bin", "python")
+    return venv if os.path.exists(venv) else sys.executable
+
+
+def run_step(script: str, critical: bool = True) -> bool:
+    """Run a pipeline step as a subprocess."""
+    log.info("Running %s...", script)
     try:
-        python_exe = get_python_executable()
-        result = subprocess.run([python_exe, f"scripts/{script_name}"], 
-                                capture_output=True, text=True, check=True)
-        print(result.stdout)
+        result = subprocess.run(
+            [get_python(), os.path.join(PROJECT_ROOT, "scripts", script)],
+            capture_output=True, text=True, check=True,
+            cwd=PROJECT_ROOT,
+        )
+        if result.stdout.strip():
+            for line in result.stdout.strip().split("\n"):
+                log.info("  %s", line)
         return True
     except subprocess.CalledProcessError as e:
-        print(f"ERROR running {script_name}:")
-        print(e.stderr)
+        log.error("FAILED %s:\n%s", script, e.stderr)
+        if critical:
+            log.error("Pipeline halted — %s is a critical step", script)
         return False
 
-def main():
-    est = pytz.timezone('US/Eastern')
-    today = datetime.now(est).strftime('%Y-%m-%d %H:%M:%S')
-    print(f"==========================================")
-    print(f"NBA Game Day Intelligence Pipeline")
-    print(f"Execution Start: {today}")
-    print(f"==========================================")
 
-    # 1. Scrape Games (NBA API)
-    if not run_script("scrape_games.py"):
-        print("Pipeline halted: Failed to scrape games.")
-        return
-
-    # 2. Scrape Odds (The Odds API)
-    if not run_script("scrape_odds.py"):
-        print("Pipeline continuation warning: Failed to scrape odds (Check API Key).")
-
-    # 3. Scrape Injuries (CBS Scraper)
-    if not run_script("scrape_injuries.py"):
-        print("Pipeline continuation warning: Failed to scrape injuries.")
-
-    # 4. Upload to S3 (Data Lake Ingestion)
-    if not run_script("upload_to_s3.py"):
-        print("Pipeline halted: Failed to upload data to S3.")
-        return
-
-    print(f"\n==========================================")
-    print(f"Pipeline Execution Complete.")
-    print(f"==========================================")
-    
-    print(f"\n>>> Triggering dbt models update...")
+def run_dbt():
+    """Run dbt transformations."""
+    log.info("Running dbt models...")
     try:
-        subprocess.run(["dbt", "run", "--project-dir", "nba_dbt", "--profiles-dir", "nba_dbt"], check=True)
-        print("✅ dbt models successfully updated.")
-    except Exception as e:
-        print(f"⚠️ dbt run failed: {e}")
-        print("Please run `dbt run` manually in the nba_dbt directory.")
+        subprocess.run(
+            ["dbt", "run", "--project-dir", "nba_dbt", "--profiles-dir", "nba_dbt"],
+            check=True, cwd=PROJECT_ROOT,
+        )
+        log.info("dbt models updated successfully")
+
+        log.info("Running dbt tests...")
+        subprocess.run(
+            ["dbt", "test", "--project-dir", "nba_dbt", "--profiles-dir", "nba_dbt"],
+            check=True, cwd=PROJECT_ROOT,
+        )
+        log.info("dbt tests passed")
+    except FileNotFoundError:
+        log.error("dbt not found — install with: pip install dbt-athena-community")
+    except subprocess.CalledProcessError as e:
+        log.warning("dbt step had issues: %s", e)
+
+
+def main():
+    est = pytz.timezone("US/Eastern")
+    now = datetime.now(est)
+    log.info("=" * 50)
+    log.info("NBA Game Day Intelligence Pipeline")
+    log.info("Started: %s", now.strftime("%Y-%m-%d %H:%M:%S %Z"))
+    log.info("=" * 50)
+
+    # Extract
+    if not run_step("scrape_games.py", critical=True):
+        return
+    run_step("scrape_odds.py", critical=False)
+    run_step("scrape_injuries.py", critical=False)
+
+    # Load
+    if not run_step("upload_to_s3.py", critical=True):
+        return
+
+    # Transform
+    run_dbt()
+
+    log.info("=" * 50)
+    log.info("Pipeline complete: %s", datetime.now(est).strftime("%H:%M:%S %Z"))
+    log.info("=" * 50)
+
 
 if __name__ == "__main__":
     main()

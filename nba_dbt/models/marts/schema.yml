@@ -1,0 +1,43 @@
+version: 2
+
+models:
+  - name: marts_daily_slate
+    description: >
+      Core presentation table for the NBA Intelligence Dashboard. Combines today's
+      scheduled games with current betting odds, team form metrics, and injury
+      aggregations. This denormalized mart is queried directly by the Streamlit
+      application for sub-second load times.
+    columns:
+      - name: game_id
+        description: Unique NBA game identifier
+        tests:
+          - not_null
+          - unique
+      - name: game_date
+        description: Game date (EST)
+        tests:
+          - not_null
+      - name: home_team_abbr
+        description: Home team 3-letter abbreviation
+        tests:
+          - not_null
+      - name: away_team_abbr
+        description: Away team 3-letter abbreviation
+        tests:
+          - not_null
+      - name: spread_away
+        description: Point spread from away team perspective
+      - name: total_over
+        description: Over/under total points line
+      - name: home_last5_w
+        description: Home team wins in last 5 games
+      - name: home_last5_net_rtg
+        description: Home team average plus/minus in last 5 games
+      - name: away_last5_w
+        description: Away team wins in last 5 games
+      - name: away_last5_net_rtg
+        description: Away team average plus/minus in last 5 games
+      - name: home_players_out
+        description: Count of home team players with Out status
+      - name: away_players_out
+        description: Count of away team players with Out status

@@ -1,118 +1,117 @@
+"""
+Extract NBA betting odds from The Odds API.
+
+Pulls moneyline, spreads, and totals. Prefers DraftKings as the bookmaker
+source, falling back to the first available bookmaker.
+
+Outputs: data/raw/odds_{date}.csv
+"""
 import os
+import sys
+import logging
+
 import requests
 import pandas as pd
-from datetime import datetime
 import pytz
+from datetime import datetime
 from dotenv import load_dotenv
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from config import ODDS_API_KEY, ODDS_API_BASE, RAW_DIR
 
 load_dotenv()
 
-def fetch_nba_odds(api_key):
-    """
-    Fetches NBA odds from The Odds API.
-    Provides moneyline, spreads, and totals.
-    """
-    SPORT = 'basketball_nba'
-    REGIONS = 'us'
-    MARKETS = 'h2h,spreads,totals'
-    ODDS_FORMAT = 'american'
-    DATE_FORMAT = 'iso'
+logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
+log = logging.getLogger(__name__)
 
-    print("Fetching NBA odds from The Odds API...")
-    url = f'https://api.the-odds-api.com/v4/sports/{SPORT}/odds/?apiKey={api_key}&regions={REGIONS}&markets={MARKETS}&oddsFormat={ODDS_FORMAT}&dateFormat={DATE_FORMAT}'
-    
-    response = requests.get(url)
-    
+SPORT = "basketball_nba"
+
+
+def fetch_odds(api_key: str) -> pd.DataFrame | None:
+    """Fetch current NBA odds from The Odds API."""
+    log.info("Fetching NBA odds...")
+
+    url = (
+        f"{ODDS_API_BASE}/{SPORT}/odds/"
+        f"?apiKey={api_key}&regions=us&markets=h2h,spreads,totals"
+        f"&oddsFormat=american&dateFormat=iso"
+    )
+    response = requests.get(url, timeout=30)
+
     if response.status_code != 200:
-        print(f"Failed to fetch odds. Status code: {response.status_code}\n{response.text}")
+        log.error("Odds API returned %d: %s", response.status_code, response.text)
         return None
 
+    remaining = response.headers.get("x-requests-remaining", "?")
+    log.info("API requests remaining: %s", remaining)
+
     data = response.json()
-    
     odds_list = []
-    
+
     for game in data:
-        game_id = game['id']
-        home_team = game['home_team']
-        away_team = game['away_team']
-        commence_time = game['commence_time']
-        
-        # Taking the first available bookmaker for simplicity (e.g. DraftKings if available)
-        if not game['bookmakers']:
+        if not game["bookmakers"]:
             continue
-            
-        # Try to find DraftKings, else take the first one
-        bookmaker = next((bm for bm in game['bookmakers'] if bm['key'] == 'draftkings'), game['bookmakers'][0])
-        bookmaker_name = bookmaker['title']
-        
-        moneyline_home = None
-        moneyline_away = None
-        spread_home = None
-        spread_away = None
-        over = None
-        under = None
-        
-        for market in bookmaker['markets']:
-            if market['key'] == 'h2h':
-                for outcome in market['outcomes']:
-                    if outcome['name'] == home_team:
-                        moneyline_home = outcome['price']
-                    elif outcome['name'] == away_team:
-                        moneyline_away = outcome['price']
-                        
-            elif market['key'] == 'spreads':
-                for outcome in market['outcomes']:
-                    if outcome['name'] == home_team:
-                        spread_home = outcome.get('point')
-                    elif outcome['name'] == away_team:
-                        spread_away = outcome.get('point')
-                        
-            elif market['key'] == 'totals':
-                for outcome in market['outcomes']:
-                    if outcome['name'] == 'Over':
-                        over = outcome.get('point')
-                    elif outcome['name'] == 'Under':
-                        under = outcome.get('point')
 
-        odds_list.append({
-            'game_id_txt': game_id,
-            'commence_time': commence_time,
-            'home_team': home_team,
-            'away_team': away_team,
-            'bookmaker': bookmaker_name,
-            'ml_home': moneyline_home,
-            'ml_away': moneyline_away,
-            'spread_home': spread_home,
-            'spread_away': spread_away,
-            'total_over': over,
-            'total_under': under
-        })
+        # Prefer DraftKings
+        bookmaker = next(
+            (bm for bm in game["bookmakers"] if bm["key"] == "draftkings"),
+            game["bookmakers"][0],
+        )
 
-    return pd.DataFrame(odds_list)
+        row = {
+            "game_id_txt": game["id"],
+            "commence_time": game["commence_time"],
+            "home_team": game["home_team"],
+            "away_team": game["away_team"],
+            "bookmaker": bookmaker["title"],
+            "ml_home": None, "ml_away": None,
+            "spread_home": None, "spread_away": None,
+            "total_over": None, "total_under": None,
+        }
+
+        for market in bookmaker["markets"]:
+            for outcome in market["outcomes"]:
+                if market["key"] == "h2h":
+                    if outcome["name"] == game["home_team"]:
+                        row["ml_home"] = outcome["price"]
+                    elif outcome["name"] == game["away_team"]:
+                        row["ml_away"] = outcome["price"]
+                elif market["key"] == "spreads":
+                    if outcome["name"] == game["home_team"]:
+                        row["spread_home"] = outcome.get("point")
+                    elif outcome["name"] == game["away_team"]:
+                        row["spread_away"] = outcome.get("point")
+                elif market["key"] == "totals":
+                    if outcome["name"] == "Over":
+                        row["total_over"] = outcome.get("point")
+                    elif outcome["name"] == "Under":
+                        row["total_under"] = outcome.get("point")
+
+        odds_list.append(row)
+
+    return pd.DataFrame(odds_list) if odds_list else None
 
 
 def main():
-    api_key = os.environ.get('ODDS_API_KEY')
+    api_key = ODDS_API_KEY or os.environ.get("ODDS_API_KEY")
     if not api_key:
-        print("ERROR: ODDS_API_KEY environment variable not set. Please set it in a .env file.")
+        log.error("ODDS_API_KEY not set. Add it to .env or environment variables.")
         return
 
-    est = pytz.timezone('US/Eastern')
-    today = datetime.now(est)
-    date_str = today.strftime('%Y-%m-%d')
-    
-    df = fetch_nba_odds(api_key)
-    
-    if df is not None and not df.empty:
-        os.makedirs('data/raw', exist_ok=True)
-        # Add scrape timestamp
-        df['scrape_timestamp'] = datetime.now(est).isoformat()
-        
-        output_path = f"data/raw/odds_{date_str}.csv"
-        df.to_csv(output_path, index=False)
-        print(f"Saved {len(df)} games' odds to {output_path}")
-    else:
-        print("No odds available or scraping failed.")
+    est = pytz.timezone("US/Eastern")
+    date_str = datetime.now(est).strftime("%Y-%m-%d")
+    os.makedirs(RAW_DIR, exist_ok=True)
 
-if __name__ == '__main__':
+    df = fetch_odds(api_key)
+
+    if df is not None and not df.empty:
+        df["scrape_timestamp"] = datetime.now(est).isoformat()
+        path = os.path.join(RAW_DIR, f"odds_{date_str}.csv")
+        df.to_csv(path, index=False)
+        log.info("Saved %d game odds to %s", len(df), path)
+    else:
+        log.warning("No odds available or fetch failed")
+
+
+if __name__ == "__main__":
     main()

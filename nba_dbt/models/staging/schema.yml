@@ -1,0 +1,83 @@
+version: 2
+
+models:
+  - name: stg_games
+    description: >
+      Staged NBA games from the nba_api scoreboard. One row per scheduled game.
+      Team names are standardized to 3-letter abbreviations.
+    columns:
+      - name: game_id
+        description: Unique NBA game identifier
+        tests:
+          - not_null
+          - unique
+      - name: game_date
+        description: Scheduled game date (EST)
+        tests:
+          - not_null
+      - name: home_team_abbr
+        description: Home team 3-letter abbreviation (e.g. LAL, BOS)
+        tests:
+          - not_null
+      - name: away_team_abbr
+        description: Away team 3-letter abbreviation
+        tests:
+          - not_null
+      - name: home_team_id
+        description: NBA API team ID for home team
+      - name: away_team_id
+        description: NBA API team ID for away team
+
+  - name: stg_odds
+    description: >
+      Staged betting odds from The Odds API. Includes moneyline, spread, and
+      totals from DraftKings (preferred) or fallback bookmaker.
+    columns:
+      - name: game_id
+        description: Odds API game identifier
+        tests:
+          - not_null
+      - name: home_team_abbr
+        description: Home team abbreviation, normalized from full name
+        tests:
+          - not_null
+      - name: away_team_abbr
+        description: Away team abbreviation, normalized from full name
+        tests:
+          - not_null
+      - name: moneyline_home
+        description: American moneyline odds for the home team
+      - name: spread_away
+        description: Point spread from the away team perspective (negative = favored)
+      - name: total_over
+        description: Over/under total points line
+
+  - name: stg_injuries
+    description: >
+      Staged injury reports scraped from CBS Sports. Team names are normalized
+      from city-only format to 3-letter abbreviations.
+    columns:
+      - name: team_abbr
+        description: Team abbreviation, normalized from CBS city names
+        tests:
+          - not_null
+      - name: player_name
+        description: Full player name
+        tests:
+          - not_null
+      - name: injury_status
+        description: "Status category: Out, Questionable, Day-To-Day, Probable"
+
+  - name: stg_form
+    description: >
+      Staged team form metrics from nba_api TeamGameLog. Rolling last-5-game
+      performance including win/loss record, scoring, and net rating.
+    columns:
+      - name: team_id
+        description: NBA API team ID
+        tests:
+          - not_null
+      - name: last5_w
+        description: Wins in last 5 games
+      - name: last5_net_rtg
+        description: Average point differential over last 5 games
