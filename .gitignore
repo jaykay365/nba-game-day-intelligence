@@ -27,3 +27,5 @@ AWSCLIV2.pkg
 nba_dbt/target/
 nba_dbt/logs/
 nba_dbt/dbt_packages/
+generate_report.py
+*.pdf

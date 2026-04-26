@@ -2,9 +2,9 @@ name: Daily NBA Data Pipeline
 
 on:
   schedule:
-    # Run at 11:00 AM ET (3:00 PM UTC) — before most game days
+    # 11:00 AM ET (15:00 UTC) — data is fresh before most tip-offs
     - cron: '0 15 * * *'
-  workflow_dispatch: # Allow manual triggers
+  workflow_dispatch:   # manual trigger from Actions tab
 
 env:
   PYTHON_VERSION: '3.11'
@@ -13,13 +13,14 @@ env:
 jobs:
   run-pipeline:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
 
     steps:
-      - name: Checkout repository
+      # ── Setup ──────────────────────────────────────────────────────────────
+      - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Set up Python
+      - name: Set up Python ${{ env.PYTHON_VERSION }}
         uses: actions/setup-python@v5
         with:
           python-version: ${{ env.PYTHON_VERSION }}
@@ -28,40 +29,75 @@ jobs:
       - name: Install dependencies
         run: pip install -r requirements.txt
 
+      - name: Create data directory
+        run: mkdir -p data/raw
+
+      # ── AWS credentials ────────────────────────────────────────────────────
+      # Required secrets: AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY
+      # Set these in: GitHub repo → Settings → Secrets and variables → Actions
       - name: Configure AWS credentials
         uses: aws-actions/configure-aws-credentials@v4
         with:
-          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-access-key-id:     ${{ secrets.AWS_ACCESS_KEY_ID }}
           aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
-          aws-region: ${{ env.AWS_REGION }}
+          aws-region:            ${{ env.AWS_REGION }}
 
-      - name: Run extraction — NBA Games
+      # ── Extract ────────────────────────────────────────────────────────────
+      # Each scraper runs independently — one failure won't block the others.
+      - name: Extract — Games & Form (ESPN API)
+        id: games
+        continue-on-error: true
         run: python scripts/scrape_games.py
 
-      - name: Run extraction — Betting Odds
+      - name: Extract — Betting Odds (The Odds API)
+        id: odds
+        continue-on-error: true
         env:
           ODDS_API_KEY: ${{ secrets.ODDS_API_KEY }}
         run: python scripts/scrape_odds.py
 
-      - name: Run extraction — Injury Reports
+      - name: Extract — Injury Reports (ESPN API)
+        id: injuries
+        continue-on-error: true
         run: python scripts/scrape_injuries.py
 
-      - name: Load — Upload to S3 Data Lake
+      # ── Gate: require at least the games file before proceeding ────────────
+      - name: Check extracted data
+        run: |
+          count=$(ls data/raw/*.csv 2>/dev/null | wc -l)
+          echo "CSV files collected: $count"
+          if [ "$count" -eq 0 ]; then
+            echo "::error::No data files extracted — all scrapers failed. Aborting."
+            exit 1
+          fi
+          ls -lh data/raw/
+
+      # ── Load ───────────────────────────────────────────────────────────────
+      - name: Load — Upload to S3
         run: python scripts/upload_to_s3.py
 
+      # ── Transform ──────────────────────────────────────────────────────────
+      - name: Transform — Install dbt
+        run: pip install dbt-athena-community
+
       - name: Transform — dbt run
-        run: |
-          pip install dbt-athena-community
-          dbt run --project-dir nba_dbt --profiles-dir nba_dbt
+        run: dbt run --project-dir nba_dbt --profiles-dir nba_dbt
 
-      - name: Test — dbt test
+      - name: Transform — dbt test
         run: dbt test --project-dir nba_dbt --profiles-dir nba_dbt
-        continue-on-error: true
+        continue-on-error: true   # test failures are reported but don't block
 
+      # ── Summary ────────────────────────────────────────────────────────────
       - name: Pipeline summary
         if: always()
         run: |
-          echo "## Pipeline Run Summary" >> $GITHUB_STEP_SUMMARY
-          echo "- **Date**: $(TZ='America/New_York' date '+%Y-%m-%d %H:%M %Z')" >> $GITHUB_STEP_SUMMARY
-          echo "- **Data files**: $(ls data/raw/*.csv 2>/dev/null | wc -l) CSVs extracted" >> $GITHUB_STEP_SUMMARY
-          echo "- **Status**: ${{ job.status }}" >> $GITHUB_STEP_SUMMARY
+          echo "## NBA Pipeline — $(TZ='America/New_York' date '+%Y-%m-%d %H:%M %Z')" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "| Step | Status |" >> $GITHUB_STEP_SUMMARY
+          echo "|------|--------|" >> $GITHUB_STEP_SUMMARY
+          echo "| Games scrape  | ${{ steps.games.outcome }}    |" >> $GITHUB_STEP_SUMMARY
+          echo "| Odds scrape   | ${{ steps.odds.outcome }}     |" >> $GITHUB_STEP_SUMMARY
+          echo "| Injuries scrape | ${{ steps.injuries.outcome }} |" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "**Files extracted:** $(ls data/raw/*.csv 2>/dev/null | wc -l)" >> $GITHUB_STEP_SUMMARY
+          echo "**Overall status:** ${{ job.status }}" >> $GITHUB_STEP_SUMMARY

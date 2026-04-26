@@ -10,19 +10,26 @@ import subprocess
 import os
 import sys
 import logging
+import glob
 from datetime import datetime
 import pytz
+
+# Add project root to path so config is importable regardless of working directory
+PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, PROJECT_ROOT)
+from config import RAW_DIR
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
 log = logging.getLogger(__name__)
 
-PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-
 
 def get_python():
-    """Resolve the Python executable (prefer venv)."""
-    venv = os.path.join(PROJECT_ROOT, "venv", "bin", "python")
-    return venv if os.path.exists(venv) else sys.executable
+    """Resolve the Python executable (prefer .venv, then venv, then system)."""
+    for candidate in [".venv/bin/python", "venv/bin/python"]:
+        path = os.path.join(PROJECT_ROOT, candidate)
+        if os.path.exists(path):
+            return path
+    return sys.executable
 
 
 def run_step(script: str, critical: bool = True) -> bool:
@@ -75,13 +82,18 @@ def main():
     log.info("Started: %s", now.strftime("%Y-%m-%d %H:%M:%S %Z"))
     log.info("=" * 50)
 
-    # Extract
-    if not run_step("scrape_games.py", critical=True):
-        return
+    # Extract — all steps run independently; games failure won't block odds/injuries
+    games_ok = run_step("scrape_games.py", critical=False)
+    if not games_ok:
+        log.warning("Games scrape failed — odds and injuries will still run. Dashboard will use demo mode.")
     run_step("scrape_odds.py", critical=False)
     run_step("scrape_injuries.py", critical=False)
 
-    # Load
+    # Load — only upload if at least one file was collected
+    raw_files = glob.glob(os.path.join(RAW_DIR, "*.csv"))
+    if not raw_files:
+        log.error("No raw files to upload — skipping S3 and dbt steps")
+        return
     if not run_step("upload_to_s3.py", critical=True):
         return
 

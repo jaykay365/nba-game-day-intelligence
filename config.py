@@ -17,6 +17,14 @@ ODDS_API_KEY = os.getenv("ODDS_API_KEY")
 ODDS_API_BASE = "https://api.the-odds-api.com/v4/sports"
 CBS_INJURIES_URL = "https://www.cbssports.com/nba/injuries/"
 
+# --- Data Mode ---
+# Controls where the dashboard loads data from.
+#   auto  → Try local CSVs first, then Athena, then demo (default)
+#   local → Local CSVs only (after running the pipeline locally)
+#   live  → Athena only (production)
+#   demo  → Synthetic demo data always
+DATA_MODE = os.getenv("DATA_MODE", "auto").lower()
+
 # --- Paths ---
 DATA_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data")
 RAW_DIR = os.path.join(DATA_DIR, "raw")
