@@ -1,8 +1,8 @@
 """
-Extract NBA injury reports from CBS Sports via web scraping.
+Extract NBA injury reports from ESPN's league-wide injuries endpoint.
 
-Parses the CBS Sports injury page for all NBA teams, extracting player name,
-position, injury status, and last update date.
+Single API call returns all 30 teams. No key required, same infrastructure
+as the games and form scrapers.
 
 Outputs: data/raw/injuries_{date}.csv
 """
@@ -11,76 +11,95 @@ import sys
 import logging
 
 import requests
-from bs4 import BeautifulSoup
 import pandas as pd
 import pytz
 from datetime import datetime
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from config import CBS_INJURIES_URL, RAW_DIR
+from config import RAW_DIR, TEAM_NAME_TO_ABBR, TEAM_ALIAS_TO_ABBR
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
 log = logging.getLogger(__name__)
 
-HEADERS = {
-    "User-Agent": (
-        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
-        "(KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
-    )
-}
+ESPN_INJURIES_URL = "https://site.api.espn.com/apis/site/v2/sports/basketball/nba/injuries"
+HEADERS = {"User-Agent": "Mozilla/5.0"}
 
 
-def scrape_injuries() -> pd.DataFrame | None:
-    """Scrape the CBS Sports NBA injury page."""
-    log.info("Scraping injuries from CBS Sports...")
+def fetch_injuries() -> pd.DataFrame | None:
+    """
+    Fetch all NBA injuries from ESPN in a single request.
 
-    response = requests.get(CBS_INJURIES_URL, headers=HEADERS, timeout=30)
-    if response.status_code != 200:
-        log.error("CBS Sports returned status %d", response.status_code)
+    Response structure:
+      data['injuries'] → list of team objects
+        team['displayName']  → 'Atlanta Hawks'
+        team['injuries']     → list of player injury objects
+          inj['athlete']['displayName']            → player name
+          inj['athlete']['position']['abbreviation'] → position
+          inj['status']                            → 'Out' / 'Questionable' etc.
+          inj['details']['detail']                 → injury description
+          inj['date']                              → ISO timestamp
+    """
+    log.info("Fetching NBA injuries from ESPN...")
+    try:
+        resp = requests.get(ESPN_INJURIES_URL, headers=HEADERS, timeout=20)
+        resp.raise_for_status()
+        data = resp.json()
+    except Exception as e:
+        log.error("ESPN injuries request failed: %s", e)
         return None
 
-    soup = BeautifulSoup(response.content, "html.parser")
-    team_divs = soup.find_all("div", class_="TableBaseWrapper")
+    team_blocks = data.get("injuries", [])
+    log.info("ESPN returned injury data for %d teams", len(team_blocks))
 
-    injuries = []
-    for div in team_divs:
-        team_tag = div.find("span", class_="TeamName")
-        if not team_tag:
+    rows = []
+    for team_block in team_blocks:
+        team_display = team_block.get("displayName", "")
+        # Map full team name → 3-letter abbreviation using config lookups
+        abbr = (
+            TEAM_NAME_TO_ABBR.get(team_display)
+            or TEAM_ALIAS_TO_ABBR.get(team_display)
+        )
+        if not abbr:
+            log.debug("Could not map team name '%s' — skipping", team_display)
             continue
-        team_name = team_tag.get_text(strip=True)
 
-        tbody = div.find("tbody")
-        if not tbody:
-            continue
+        for inj in team_block.get("injuries", []):
+            athlete = inj.get("athlete", {})
+            position = (athlete.get("position") or {}).get("abbreviation", "")
+            details  = (inj.get("details")  or {}).get("detail", "")
+            rows.append({
+                "Team":     abbr,
+                "Player":   athlete.get("displayName", "Unknown"),
+                "Position": position,
+                "Status":   inj.get("status", "Unknown"),
+                "Injury":   details or inj.get("shortComment", ""),
+                "Updated":  inj.get("date", ""),
+            })
 
-        for row in tbody.find_all("tr"):
-            cols = row.find_all("td")
-            if len(cols) >= 4:
-                injuries.append({
-                    "Team": team_name,
-                    "Player": cols[0].get_text(strip=True),
-                    "Position": cols[1].get_text(strip=True),
-                    "Updated": cols[2].get_text(strip=True),
-                    "Status": cols[3].get_text(strip=True),
-                })
+    if not rows:
+        log.warning("No injury records parsed from ESPN response")
+        return None
 
-    log.info("Found %d injury records across %d teams", len(injuries), len(team_divs))
-    return pd.DataFrame(injuries) if injuries else None
+    df = pd.DataFrame(rows)
+    log.info("Collected %d injury records across %d teams", len(df), df["Team"].nunique())
+    return df
 
 
 def main():
-    est = pytz.timezone("US/Eastern")
+    est      = pytz.timezone("US/Eastern")
     date_str = datetime.now(est).strftime("%Y-%m-%d")
     os.makedirs(RAW_DIR, exist_ok=True)
 
-    df = scrape_injuries()
+    df = fetch_injuries()
+
     if df is not None and not df.empty:
         df["scrape_date"] = date_str
         path = os.path.join(RAW_DIR, f"injuries_{date_str}.csv")
         df.to_csv(path, index=False)
-        log.info("Saved %d injuries to %s", len(df), path)
+        log.info("Saved %d injury records to %s", len(df), path)
     else:
-        log.warning("No injuries found or scraping failed")
+        # Non-fatal — dashboard shows 'All Clear' when no injury file exists
+        log.warning("No injury data saved — dashboard will show All Clear for all games")
 
 
 if __name__ == "__main__":
