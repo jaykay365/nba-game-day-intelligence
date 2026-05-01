@@ -82,16 +82,18 @@ def _generate_form(abbr: str, rng: np.random.Generator) -> dict:
     pts_for = round(off_rtg * TEAM_PROFILES[abbr][3] / 100 + rng.normal(0, 3), 1)
     pts_against = round(def_rtg * TEAM_PROFILES[abbr][3] / 100 + rng.normal(0, 3), 1)
 
+    # Column names match the CSV output from scrape_games.py (team_id, last_5_*)
     return {
-        "team_abbr": abbr,
-        "last5_w": wins,
-        "last5_l": losses,
-        "last5_pts_for": pts_for,
-        "last5_pts_against": pts_against,
-        "last5_net_rtg": round(net_rtg, 1),
-        "off_rtg": round(off_rtg, 1),
-        "def_rtg": round(def_rtg, 1),
-        "pace": TEAM_PROFILES[abbr][3],
+        "team_id":           TEAM_ABBR_TO_ID[abbr],
+        "team_abbr":         abbr,
+        "last_5_w":          wins,
+        "last_5_l":          losses,
+        "last_5_pts_for":    pts_for,
+        "last_5_pts_against":pts_against,
+        "last_5_net_rtg":    round(net_rtg, 1),
+        "off_rtg":           round(off_rtg, 1),
+        "def_rtg":           round(def_rtg, 1),
+        "pace":              TEAM_PROFILES[abbr][3],
     }
 
 

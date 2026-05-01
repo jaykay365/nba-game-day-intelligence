@@ -68,12 +68,12 @@ def fetch_injuries() -> pd.DataFrame | None:
             position = (athlete.get("position") or {}).get("abbreviation", "")
             details  = (inj.get("details")  or {}).get("detail", "")
             rows.append({
-                "Team":     abbr,
-                "Player":   athlete.get("displayName", "Unknown"),
-                "Position": position,
-                "Status":   inj.get("status", "Unknown"),
-                "Injury":   details or inj.get("shortComment", ""),
-                "Updated":  inj.get("date", ""),
+                "team_abbr": abbr,
+                "Player":    athlete.get("displayName", "Unknown"),
+                "Position":  position,
+                "Status":    inj.get("status", "Unknown"),
+                "Injury":    details or inj.get("shortComment", ""),
+                "Updated":   inj.get("date", ""),
             })
 
     if not rows:

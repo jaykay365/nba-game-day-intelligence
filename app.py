@@ -523,14 +523,15 @@ def enrich_with_predictions(data, source: str) -> list:
                         row[f"{side}_last5_pts_against"] = f.get("last_5_pts_against", 0)
                         row[f"{side}_last5_net_rtg"]     = f.get("last_5_net_rtg", 0)
 
-            # Injuries
+            # Injuries — both ESPN CSV and demo data use "team_abbr" column
             for side, abbr in [("home", ha), ("away", aa)]:
-                if not injuries_df.empty and "Team" in injuries_df.columns:
+                if not injuries_df.empty and "team_abbr" in injuries_df.columns:
+                    team_inj = injuries_df[injuries_df["team_abbr"] == abbr]
+                elif not injuries_df.empty and "Team" in injuries_df.columns:
+                    # Legacy fallback: CBS-style full-name column
                     team_inj = injuries_df[injuries_df["Team"].astype(str).str.contains(
                         TEAM_ABBR_TO_NAME.get(abbr, abbr).split()[0], case=False, na=False
                     )]
-                elif not injuries_df.empty and "team_abbr" in injuries_df.columns:
-                    team_inj = injuries_df[injuries_df["team_abbr"] == abbr]
                 else:
                     team_inj = pd.DataFrame()
 

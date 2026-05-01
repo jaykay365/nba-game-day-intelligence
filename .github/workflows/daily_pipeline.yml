@@ -81,11 +81,14 @@ jobs:
         run: pip install dbt-athena-community
 
       - name: Transform — dbt run
+        id: dbt_run
+        continue-on-error: true   # S3 upload already succeeded; dbt failure is non-fatal
         run: dbt run --project-dir nba_dbt --profiles-dir nba_dbt
 
       - name: Transform — dbt test
+        id: dbt_test
+        continue-on-error: true
         run: dbt test --project-dir nba_dbt --profiles-dir nba_dbt
-        continue-on-error: true   # test failures are reported but don't block
 
       # ── Summary ────────────────────────────────────────────────────────────
       - name: Pipeline summary
@@ -95,9 +98,11 @@ jobs:
           echo "" >> $GITHUB_STEP_SUMMARY
           echo "| Step | Status |" >> $GITHUB_STEP_SUMMARY
           echo "|------|--------|" >> $GITHUB_STEP_SUMMARY
-          echo "| Games scrape  | ${{ steps.games.outcome }}    |" >> $GITHUB_STEP_SUMMARY
-          echo "| Odds scrape   | ${{ steps.odds.outcome }}     |" >> $GITHUB_STEP_SUMMARY
+          echo "| Games scrape    | ${{ steps.games.outcome }}    |" >> $GITHUB_STEP_SUMMARY
+          echo "| Odds scrape     | ${{ steps.odds.outcome }}     |" >> $GITHUB_STEP_SUMMARY
           echo "| Injuries scrape | ${{ steps.injuries.outcome }} |" >> $GITHUB_STEP_SUMMARY
+          echo "| dbt run         | ${{ steps.dbt_run.outcome }}  |" >> $GITHUB_STEP_SUMMARY
+          echo "| dbt test        | ${{ steps.dbt_test.outcome }} |" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
           echo "**Files extracted:** $(ls data/raw/*.csv 2>/dev/null | wc -l)" >> $GITHUB_STEP_SUMMARY
           echo "**Overall status:** ${{ job.status }}" >> $GITHUB_STEP_SUMMARY
