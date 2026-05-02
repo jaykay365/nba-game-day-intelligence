@@ -1,11 +1,8 @@
 """
-NBA Game Day Intelligence Platform
-===================================
-Interactive decision-support dashboard for daily NBA matchup analysis.
-Integrates real-time betting odds, injury reports, team form metrics,
-and ML win probability predictions.
+NBA Game Day Intelligence dashboard.
 
-Author: Junghoon Kim
+Streamlit app: today's games, betting lines, injuries, recent form, and
+a logistic-regression win probability model on top of the spread.
 """
 import streamlit as st
 import pandas as pd
@@ -25,9 +22,7 @@ from config import (
 from models.win_probability import predict_game, implied_probability_from_moneyline
 from data_demo import generate_demo_slate
 
-# ---------------------------------------------------------------------------
-# Page config — theme is set via .streamlit/config.toml
-# ---------------------------------------------------------------------------
+# Page config (theme lives in .streamlit/config.toml)
 st.set_page_config(
     page_title="NBA Game Day Intelligence",
     page_icon="🏀",
@@ -35,9 +30,7 @@ st.set_page_config(
     initial_sidebar_state="collapsed",
 )
 
-# ---------------------------------------------------------------------------
-# Minimal CSS — only layout tweaks that config.toml can't handle
-# ---------------------------------------------------------------------------
+# CSS for the bits config.toml can't reach (cards, badges, layout)
 st.markdown("""
 <style>
   /* Hide sidebar and its toggle arrow */
@@ -47,7 +40,7 @@ st.markdown("""
   /* Tighten top padding */
   .block-container { padding-top: 1.2rem !important; max-width: 1400px; }
 
-  /* ── Top header ── */
+  /* Top header */
   .top-bar {
     display: flex; align-items: center; justify-content: space-between;
     padding: 14px 28px;
@@ -67,7 +60,7 @@ st.markdown("""
   .pill-local  { background: rgba(210,153,34,.15); color: #d29922; border: 1px solid rgba(210,153,34,.35); }
   .pill-demo   { background: rgba(88,166,255,.15); color: #58a6ff; border: 1px solid rgba(88,166,255,.35); }
 
-  /* ── Game card ── */
+  /* Game card */
   .card {
     background: #161b22;
     border: 1px solid #21262d;
@@ -152,8 +145,7 @@ st.markdown("""
 """, unsafe_allow_html=True)
 
 
-# ── Plotly dark template ────────────────────────────────────────────────────
-# Shared base — only bgcolor + font; each chart adds its own axis config
+# Plotly dark template. Each chart adds its own axis config.
 _PLOTLY_BASE = dict(
     paper_bgcolor="#161b22",
     plot_bgcolor="#0d1117",
@@ -162,9 +154,7 @@ _PLOTLY_BASE = dict(
 _AXIS = dict(gridcolor="#21262d", zerolinecolor="#21262d", tickfont=dict(size=11))
 
 
-# ---------------------------------------------------------------------------
 # Helpers
-# ---------------------------------------------------------------------------
 def _logo(team_id, width=44):
     try:
         tid = int(team_id)
@@ -200,10 +190,10 @@ def _generate_insight(g):
         elif aw >= 4 and hw <= 1:
             parts.append(f"🔥 {away} in form ({int(aw)}-{5-int(aw)} L5) coming into this road game")
         elif hw >= 4:
-            parts.append(f"📈 {home} hot at home — {int(hw)}-{5-int(hw)} last 5")
+            parts.append(f"📈 {home} hot at home: {int(hw)}-{5-int(hw)} last 5")
 
     if h_out >= 2 and a_out == 0:
-        parts.append(f"⚠️ {home} missing {h_out} players — depth tested tonight")
+        parts.append(f"⚠️ {home} missing {h_out} players, depth tested tonight")
     elif a_out >= 2 and h_out == 0:
         parts.append(f"⚠️ {away} shorthanded ({a_out} out) on the road")
 
@@ -222,9 +212,7 @@ def _generate_insight(g):
     return " · ".join(parts[:2]) if parts else None
 
 
-# ---------------------------------------------------------------------------
 # Plotly chart builders
-# ---------------------------------------------------------------------------
 def _prob_bar_chart(away_abbr, home_abbr, away_pct, home_pct):
     """Horizontal stacked bar showing win probability split."""
     fig = go.Figure()
@@ -261,7 +249,7 @@ def _prob_bar_chart(away_abbr, home_abbr, away_pct, home_pct):
 
 
 def _form_chart(games):
-    """Horizontal bar chart — net rating for all teams in today's slate."""
+    """Horizontal bar chart of net rating for every team in today's slate."""
     rows = []
     seen = set()
     for g in games:
@@ -298,7 +286,7 @@ def _form_chart(games):
 
 
 def _market_vs_model_chart(games):
-    """Grouped bar — market implied % vs model % for each matchup."""
+    """Grouped bar comparing market implied % to model % for each matchup."""
     rows = []
     for g in games:
         home = g.get("home_abbr", "")
@@ -337,7 +325,7 @@ def _market_vs_model_chart(games):
         **_PLOTLY_BASE,
         barmode="group",
         height=320,
-        title=dict(text="Home Win % — Market vs Model", font=dict(size=13, color="#8b949e"), x=0),
+        title=dict(text="Home Win %: Market vs Model", font=dict(size=13, color="#8b949e"), x=0),
         yaxis=dict(title="Win %", range=[0, 100], ticksuffix="%", **_AXIS),
         xaxis=dict(title="", **_AXIS),
         legend=dict(orientation="h", y=1.1, x=1, xanchor="right",
@@ -349,7 +337,7 @@ def _market_vs_model_chart(games):
 
 
 def _spread_scatter(games):
-    """Scatter — Vegas spread vs model home win probability."""
+    """Scatter of Vegas spread vs model home win probability."""
     rows = []
     for g in games:
         spread = g.get("spread_away")
@@ -388,9 +376,7 @@ def _spread_scatter(games):
     return fig
 
 
-# ---------------------------------------------------------------------------
 # Data loading
-# ---------------------------------------------------------------------------
 @st.cache_data(ttl=300)
 def load_local_data() -> dict | None:
     est = pytz.timezone("US/Eastern")
@@ -523,7 +509,7 @@ def enrich_with_predictions(data, source: str) -> list:
                         row[f"{side}_last5_pts_against"] = f.get("last_5_pts_against", 0)
                         row[f"{side}_last5_net_rtg"]     = f.get("last_5_net_rtg", 0)
 
-            # Injuries — both ESPN CSV and demo data use "team_abbr" column
+            # Injuries, both ESPN CSV and demo data use "team_abbr" column
             for side, abbr in [("home", ha), ("away", aa)]:
                 if not injuries_df.empty and "team_abbr" in injuries_df.columns:
                     team_inj = injuries_df[injuries_df["team_abbr"] == abbr]
@@ -555,7 +541,7 @@ def enrich_with_predictions(data, source: str) -> list:
 
             enriched.append(row)
     else:
-        # Athena — already-joined mart table
+        # Athena, already-joined mart table
         enriched = []
         for _, row in data.iterrows():
             r = dict(row)
@@ -593,9 +579,7 @@ def enrich_with_predictions(data, source: str) -> list:
     return enriched
 
 
-# ---------------------------------------------------------------------------
 # Header
-# ---------------------------------------------------------------------------
 def render_header(games: list, source: str):
     est  = pytz.timezone("US/Eastern")
     now  = datetime.now(est)
@@ -622,9 +606,7 @@ def render_header(games: list, source: str):
     )
 
 
-# ---------------------------------------------------------------------------
 # Per-card tab content
-# ---------------------------------------------------------------------------
 def _tab_overview(g):
     h_out = g.get("home_players_out", 0)
     a_out = g.get("away_players_out", 0)
@@ -635,7 +617,7 @@ def _tab_overview(g):
     # Badges row
     badge_html = ""
     if total == 0:
-        badge_html += "<span class='badge b-green'>✓ All Clear</span>&nbsp;"
+        badge_html += "<span class='badge b-green'>All Clear</span>&nbsp;"
     elif h_out + a_out > 2:
         badge_html += f"<span class='badge b-red'>⚠ {h_out+a_out} Out · {h_q+a_q} GTD</span>&nbsp;"
     else:
@@ -714,7 +696,7 @@ def _tab_betting(g):
         d   = g.get("home_team") if edge["direction"] == "home" else g.get("away_team")
         conf = g.get("ml_confidence", 0)
         st.markdown(
-            f"<div class='edge-strip'><strong>{edge['label']} Edge</strong> on {d} — "
+            f"<div class='edge-strip'><strong>{edge['label']} Edge</strong> on {d}: "
             f"+{edge['magnitude']}% vs market &nbsp;·&nbsp; confidence {conf:.0%}</div>",
             unsafe_allow_html=True,
         )
@@ -726,7 +708,7 @@ def _tab_injuries(g):
     h_q   = g.get("home_players_questionable", 0); a_q = g.get("away_players_questionable", 0)
 
     if h_out + a_out + h_q + a_q == 0:
-        st.markdown("<span class='badge b-green'>✓ All Clear — No significant injuries reported</span>", unsafe_allow_html=True)
+        st.markdown("<span class='badge b-green'>All Clear: No significant injuries reported</span>", unsafe_allow_html=True)
         return
 
     col1, col2 = st.columns(2)
@@ -778,9 +760,7 @@ def _tab_form(g):
             st.markdown(f"<div class='sp'><div class='sp-label'>Net Rtg</div><div class='sp-val' style='color:{net_color}'>{_fmt_net(net)}</div></div>", unsafe_allow_html=True)
 
 
-# ---------------------------------------------------------------------------
 # Game card
-# ---------------------------------------------------------------------------
 def render_game_card(g):
     home_abbr = g.get("home_abbr", "")
     away_abbr = g.get("away_abbr", "")
@@ -791,8 +771,7 @@ def render_game_card(g):
     home_pct  = g.get("ml_home_pct", 50)
 
     with st.container(border=True):
-        # ── Matchup header ──────────────────────
-        left, mid, right = st.columns([5, 2, 5])
+        # Matchup headerleft, mid, right = st.columns([5, 2, 5])
 
         with left:
             la, lb = st.columns([1, 3])
@@ -826,14 +805,14 @@ def render_game_card(g):
                     unsafe_allow_html=True,
                 )
 
-        # ── Win probability bar (Plotly) ────────
+        # win probability bar (plotly)
         st.plotly_chart(
             _prob_bar_chart(away_abbr, home_abbr, away_pct, home_pct),
             use_container_width=True,
             config={"displayModeBar": False},
         )
 
-        # ── Detail tabs ─────────────────────────
+        # detail tabs
         t1, t2, t3, t4 = st.tabs(["Overview", "Betting", "Injuries", "Form"])
         with t1: _tab_overview(g)
         with t2: _tab_betting(g)
@@ -841,9 +820,7 @@ def render_game_card(g):
         with t4: _tab_form(g)
 
 
-# ---------------------------------------------------------------------------
-# Analytics section — full-width charts below the cards
-# ---------------------------------------------------------------------------
+# Analytics section, full-width charts below the cards
 def render_analytics(games: list):
     st.markdown("---")
     st.markdown("### 📊 Slate Analytics")
@@ -865,9 +842,7 @@ def render_analytics(games: list):
         st.plotly_chart(fig, use_container_width=True, config={"displayModeBar": False})
 
 
-# ---------------------------------------------------------------------------
 # Model details section
-# ---------------------------------------------------------------------------
 def render_model_section(games: list):
     with st.expander("🤖 Model Details & Signal Breakdown", expanded=False):
         st.markdown("""
@@ -899,9 +874,7 @@ The model flags an **edge** when its adjusted probability diverges from the raw 
                               delta_color="normal" if adj >= 0 else "inverse")
 
 
-# ---------------------------------------------------------------------------
 # Main
-# ---------------------------------------------------------------------------
 def main():
     data, source = load_data()
     games = enrich_with_predictions(data, source)

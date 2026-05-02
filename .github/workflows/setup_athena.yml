@@ -1,8 +1,8 @@
 name: AWS Setup (one-time)
 
-# Run this manually from the Actions tab BEFORE the first daily pipeline run.
-# It creates the S3 buckets, Glue database, and Glue catalog tables that
-# dbt depends on.  Idempotent — safe to re-run if the schema ever changes.
+# Run manually from the Actions tab before the first daily pipeline run.
+# Creates the S3 buckets, Glue database, and catalog tables that dbt needs.
+# Safe to re-run if the schema ever changes.
 
 on:
   workflow_dispatch:
@@ -26,7 +26,7 @@ jobs:
           python-version: ${{ env.PYTHON_VERSION }}
           cache: 'pip'
 
-      - name: Install minimal dependencies
+      - name: Install minimal deps
         run: pip install boto3 python-dotenv pytz
 
       - name: Configure AWS credentials
@@ -42,7 +42,7 @@ jobs:
       - name: Summary
         if: always()
         run: |
-          echo "## AWS Setup — $(TZ='America/New_York' date '+%Y-%m-%d %H:%M %Z')" >> $GITHUB_STEP_SUMMARY
-          echo "- **Status**: ${{ job.status }}" >> $GITHUB_STEP_SUMMARY
-          echo "- **Glue DB**: \`nba_dashboard_db\`" >> $GITHUB_STEP_SUMMARY
-          echo "- **Tables**: \`raw_games\`, \`raw_odds\`, \`raw_injuries\`, \`raw_form\`" >> $GITHUB_STEP_SUMMARY
+          echo "## AWS Setup ($(TZ='America/New_York' date '+%Y-%m-%d %H:%M %Z'))" >> $GITHUB_STEP_SUMMARY
+          echo "- Status: ${{ job.status }}" >> $GITHUB_STEP_SUMMARY
+          echo "- Glue DB: \`nba_dashboard_db\`" >> $GITHUB_STEP_SUMMARY
+          echo "- Tables: \`raw_games\`, \`raw_odds\`, \`raw_injuries\`, \`raw_form\`" >> $GITHUB_STEP_SUMMARY

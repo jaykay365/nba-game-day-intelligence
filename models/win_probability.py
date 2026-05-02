@@ -1,10 +1,9 @@
 """
-ML Win Probability Model for NBA games.
+Win probability model.
 
-Uses a logistic regression trained on historical spread-outcome relationships
-to convert Vegas spreads + team form metrics into calibrated win probabilities.
-
-This is a real, interpretable model — not hardcoded values.
+Logistic on the Vegas spread, blended with the moneyline implied prob
+and adjusted by recent form and injuries. Coefficients are calibrated
+from public NBA data; see README for details.
 """
 import numpy as np
 import pandas as pd

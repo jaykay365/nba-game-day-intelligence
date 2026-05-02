@@ -2,7 +2,7 @@ name: Daily NBA Data Pipeline
 
 on:
   schedule:
-    # 11:00 AM ET (15:00 UTC) — data is fresh before most tip-offs
+    # 11 AM ET (15:00 UTC), data fresh before most tip-offs
     - cron: '0 15 * * *'
   workflow_dispatch:   # manual trigger from Actions tab
 
@@ -16,7 +16,7 @@ jobs:
     timeout-minutes: 20
 
     steps:
-      # ── Setup ──────────────────────────────────────────────────────────────
+      # setup
       - name: Checkout
         uses: actions/checkout@v4
 
@@ -32,9 +32,8 @@ jobs:
       - name: Create data directory
         run: mkdir -p data/raw
 
-      # ── AWS credentials ────────────────────────────────────────────────────
-      # Required secrets: AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY
-      # Set these in: GitHub repo → Settings → Secrets and variables → Actions
+      # AWS credentials. Required secrets in repo settings:
+      # AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY
       - name: Configure AWS credentials
         uses: aws-actions/configure-aws-credentials@v4
         with:
@@ -42,59 +41,59 @@ jobs:
           aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
           aws-region:            ${{ env.AWS_REGION }}
 
-      # ── Extract ────────────────────────────────────────────────────────────
-      # Each scraper runs independently — one failure won't block the others.
-      - name: Extract — Games & Form (ESPN API)
+      # extract: each scraper runs independently so a single failure
+      # does not abort the whole pipeline.
+      - name: Extract games and form (ESPN)
         id: games
         continue-on-error: true
         run: python scripts/scrape_games.py
 
-      - name: Extract — Betting Odds (The Odds API)
+      - name: Extract odds (The Odds API)
         id: odds
         continue-on-error: true
         env:
           ODDS_API_KEY: ${{ secrets.ODDS_API_KEY }}
         run: python scripts/scrape_odds.py
 
-      - name: Extract — Injury Reports (ESPN API)
+      - name: Extract injuries (ESPN)
         id: injuries
         continue-on-error: true
         run: python scripts/scrape_injuries.py
 
-      # ── Gate: require at least the games file before proceeding ────────────
+      # gate: only proceed if at least one scraper produced output
       - name: Check extracted data
         run: |
           count=$(ls data/raw/*.csv 2>/dev/null | wc -l)
           echo "CSV files collected: $count"
           if [ "$count" -eq 0 ]; then
-            echo "::error::No data files extracted — all scrapers failed. Aborting."
+            echo "::error::No data files extracted. All scrapers failed."
             exit 1
           fi
           ls -lh data/raw/
 
-      # ── Load ───────────────────────────────────────────────────────────────
-      - name: Load — Upload to S3
+      # load
+      - name: Upload to S3
         run: python scripts/upload_to_s3.py
 
-      # ── Transform ──────────────────────────────────────────────────────────
-      - name: Transform — Install dbt
+      # transform
+      - name: Install dbt
         run: pip install dbt-athena-community
 
-      - name: Transform — dbt run
+      - name: dbt run
         id: dbt_run
-        continue-on-error: true   # S3 upload already succeeded; dbt failure is non-fatal
+        continue-on-error: true   # raw data is already in S3, dbt is non-blocking
         run: dbt run --project-dir nba_dbt --profiles-dir nba_dbt
 
-      - name: Transform — dbt test
+      - name: dbt test
         id: dbt_test
         continue-on-error: true
         run: dbt test --project-dir nba_dbt --profiles-dir nba_dbt
 
-      # ── Summary ────────────────────────────────────────────────────────────
+      # summary
       - name: Pipeline summary
         if: always()
         run: |
-          echo "## NBA Pipeline — $(TZ='America/New_York' date '+%Y-%m-%d %H:%M %Z')" >> $GITHUB_STEP_SUMMARY
+          echo "## NBA Pipeline ($(TZ='America/New_York' date '+%Y-%m-%d %H:%M %Z'))" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
           echo "| Step | Status |" >> $GITHUB_STEP_SUMMARY
           echo "|------|--------|" >> $GITHUB_STEP_SUMMARY

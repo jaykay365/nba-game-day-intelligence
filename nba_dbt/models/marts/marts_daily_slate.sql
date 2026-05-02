@@ -1,12 +1,12 @@
--- Mart: one row per game, joined with the LATEST odds, form, and injury
--- snapshot for each team. Historical scrapes are kept in staging but the
--- mart represents "today's view" for the dashboard.
+-- One row per game with the latest odds, form, and injury snapshot
+-- per team. Historical scrapes stay in the staging layer; the mart is
+-- the "today's view" that the dashboard reads.
 
 with games as (
     select * from {{ ref('stg_games') }}
 ),
 
--- ── Odds: keep most recent scrape per matchup ────────────────────────────
+-- odds: most recent scrape per matchup
 latest_odds as (
     select *,
            row_number() over (
@@ -19,7 +19,7 @@ current_odds as (
     select * from latest_odds where rn = 1
 ),
 
--- ── Form: keep most recent record per team_id ────────────────────────────
+-- form: most recent record per team_id
 latest_form as (
     select *,
            row_number() over (
@@ -32,7 +32,7 @@ current_form as (
     select * from latest_form where rn = 1
 ),
 
--- ── Injuries: keep most recent scrape per team, then aggregate counts ────
+-- injuries: most recent scrape per team, then aggregate counts
 latest_injury_date as (
     select team_abbr, max(scrape_date) as latest_scrape
     from {{ ref('stg_injuries') }}
@@ -60,7 +60,7 @@ team_injury_counts as (
     group by team_abbr
 )
 
--- ── Final select: one row per game ────────────────────────────────────────
+-- one row per game
 select
     g.game_id,
     g.game_date,
@@ -70,7 +70,7 @@ select
     g.home_team_id,
     g.away_team_id,
 
-    -- Odds (latest)
+    -- odds (latest)
     o.bookmaker,
     o.commence_time,
     o.moneyline_home,
@@ -79,21 +79,21 @@ select
     o.spread_away,
     o.total_over,
 
-    -- Home team form (latest)
+    -- home form (latest)
     hf.last5_w           as home_last5_w,
     hf.last5_l           as home_last5_l,
     hf.last5_pts_for     as home_last5_pts_for,
     hf.last5_pts_against as home_last5_pts_against,
     hf.last5_net_rtg     as home_last5_net_rtg,
 
-    -- Away team form (latest)
+    -- away form (latest)
     af.last5_w           as away_last5_w,
     af.last5_l           as away_last5_l,
     af.last5_pts_for     as away_last5_pts_for,
     af.last5_pts_against as away_last5_pts_against,
     af.last5_net_rtg     as away_last5_net_rtg,
 
-    -- Injury counts (latest snapshot per team)
+    -- injury counts (latest snapshot per team)
     coalesce(h_inj.players_out,          0) as home_players_out,
     coalesce(h_inj.players_questionable, 0) as home_players_questionable,
     coalesce(h_inj.players_dtd,          0) as home_players_dtd,

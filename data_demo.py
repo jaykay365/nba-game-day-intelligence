@@ -1,8 +1,8 @@
 """
-High-fidelity demonstration dataset for portfolio review.
+Synthetic data so the dashboard runs without AWS credentials.
 
-Generates realistic NBA game day data so the dashboard is fully functional
-without AWS credentials. All statistics are modeled on real NBA distributions.
+The numbers come from per-team profiles (tier, off rtg, def rtg, pace) so
+the demo slate looks plausible instead of random.
 """
 import pandas as pd
 import numpy as np
@@ -121,14 +121,14 @@ def generate_demo_slate(n_games: int = 7, seed: int = None) -> dict:
     """
     Generate a complete demo game day slate.
 
-    Returns dict with keys: games, odds, injuries, form — each a DataFrame.
+    Returns a dict of four DataFrames: games, odds, injuries, form.
     """
     if seed is None:
         est = pytz.timezone("US/Eastern")
         seed = int(datetime.now(est).strftime("%Y%m%d"))
     rng = np.random.default_rng(seed)
 
-    # Select matchups — pick pairs that are interesting
+    # interesting matchup pool to sample from
     matchup_pool = [
         ("LAL", "GSW"), ("BOS", "NYK"), ("MIL", "CLE"),
         ("DEN", "PHX"), ("DAL", "MIN"), ("PHI", "MIA"),

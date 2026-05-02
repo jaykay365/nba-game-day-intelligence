@@ -1,10 +1,8 @@
 """
-Extract NBA injury reports from ESPN's league-wide injuries endpoint.
+Pull current NBA injuries from ESPN's league-wide endpoint.
 
-Single API call returns all 30 teams. No key required, same infrastructure
-as the games and form scrapers.
-
-Outputs: data/raw/injuries_{date}.csv
+One API call returns all 30 teams. No key required.
+Writes data/raw/injuries_{date}.csv.
 """
 import os
 import sys
@@ -26,45 +24,30 @@ HEADERS = {"User-Agent": "Mozilla/5.0"}
 
 
 def fetch_injuries() -> pd.DataFrame | None:
-    """
-    Fetch all NBA injuries from ESPN in a single request.
-
-    Response structure:
-      data['injuries'] → list of team objects
-        team['displayName']  → 'Atlanta Hawks'
-        team['injuries']     → list of player injury objects
-          inj['athlete']['displayName']            → player name
-          inj['athlete']['position']['abbreviation'] → position
-          inj['status']                            → 'Out' / 'Questionable' etc.
-          inj['details']['detail']                 → injury description
-          inj['date']                              → ISO timestamp
-    """
-    log.info("Fetching NBA injuries from ESPN...")
+    """Hit the ESPN injuries endpoint and flatten it into rows."""
+    log.info("fetching NBA injuries from ESPN")
     try:
         resp = requests.get(ESPN_INJURIES_URL, headers=HEADERS, timeout=20)
         resp.raise_for_status()
         data = resp.json()
     except Exception as e:
-        log.error("ESPN injuries request failed: %s", e)
+        log.error("ESPN request failed: %s", e)
         return None
 
     team_blocks = data.get("injuries", [])
-    log.info("ESPN returned injury data for %d teams", len(team_blocks))
+    log.info("got injury data for %d teams", len(team_blocks))
 
     rows = []
     for team_block in team_blocks:
         team_display = team_block.get("displayName", "")
-        # Map full team name → 3-letter abbreviation using config lookups
-        abbr = (
-            TEAM_NAME_TO_ABBR.get(team_display)
-            or TEAM_ALIAS_TO_ABBR.get(team_display)
-        )
+        # ESPN gives full names; convert to 3-letter codes
+        abbr = TEAM_NAME_TO_ABBR.get(team_display) or TEAM_ALIAS_TO_ABBR.get(team_display)
         if not abbr:
-            log.debug("Could not map team name '%s' — skipping", team_display)
+            log.debug("could not map team name '%s', skipping", team_display)
             continue
 
         for inj in team_block.get("injuries", []):
-            athlete = inj.get("athlete", {})
+            athlete  = inj.get("athlete", {})
             position = (athlete.get("position") or {}).get("abbreviation", "")
             details  = (inj.get("details")  or {}).get("detail", "")
             rows.append({
@@ -77,11 +60,11 @@ def fetch_injuries() -> pd.DataFrame | None:
             })
 
     if not rows:
-        log.warning("No injury records parsed from ESPN response")
+        log.warning("no injury records in ESPN response")
         return None
 
     df = pd.DataFrame(rows)
-    log.info("Collected %d injury records across %d teams", len(df), df["Team"].nunique())
+    log.info("collected %d injuries across %d teams", len(df), df["team_abbr"].nunique())
     return df
 
 
@@ -91,15 +74,14 @@ def main():
     os.makedirs(RAW_DIR, exist_ok=True)
 
     df = fetch_injuries()
-
     if df is not None and not df.empty:
         df["scrape_date"] = date_str
         path = os.path.join(RAW_DIR, f"injuries_{date_str}.csv")
         df.to_csv(path, index=False)
-        log.info("Saved %d injury records to %s", len(df), path)
+        log.info("saved %d records to %s", len(df), path)
     else:
-        # Non-fatal — dashboard shows 'All Clear' when no injury file exists
-        log.warning("No injury data saved — dashboard will show All Clear for all games")
+        # not fatal; dashboard just shows "all clear" when no injury file exists
+        log.warning("no injury data saved")
 
 
 if __name__ == "__main__":
