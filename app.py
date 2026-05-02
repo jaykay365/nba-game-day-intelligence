@@ -771,7 +771,7 @@ def render_game_card(g):
     home_pct  = g.get("ml_home_pct", 50)
 
     with st.container(border=True):
-        # Matchup headerleft, mid, right = st.columns([5, 2, 5])
+        left, mid, right = st.columns([5, 2, 5])
 
         with left:
             la, lb = st.columns([1, 3])

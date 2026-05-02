@@ -1,5 +1,11 @@
 # NBA Game Day Intelligence
 
+[![Python](https://img.shields.io/badge/Python-3.12-blue.svg?logo=python&logoColor=white)](https://www.python.org/)
+[![Streamlit](https://img.shields.io/badge/Streamlit-Dashboard-FF4B4B.svg?logo=streamlit&logoColor=white)](https://streamlit.io/)
+[![dbt](https://img.shields.io/badge/dbt-Transforms-FF694B.svg?logo=dbt&logoColor=white)](https://www.getdbt.com/)
+[![AWS](https://img.shields.io/badge/AWS-S3%20%7C%20Glue%20%7C%20Athena-232F3E.svg?logo=amazonaws&logoColor=white)](https://aws.amazon.com/)
+[![GitHub Actions](https://img.shields.io/badge/CI%2FCD-GitHub%20Actions-2088FF.svg?logo=githubactions&logoColor=white)](https://github.com/features/actions)
+
 A daily ELT pipeline that pulls NBA games, betting odds, injuries, and recent
 form, transforms them in dbt, and serves the result through a Streamlit
 dashboard with a logistic-regression win-probability model on top of the
