@@ -37,85 +37,98 @@ st.markdown("""
   section[data-testid="stSidebar"],
   [data-testid="collapsedControl"] { display: none !important; }
 
-  /* Tighten top padding */
+  /* Page layout */
   .block-container { padding-top: 1.2rem !important; max-width: 1400px; }
 
   /* Top header */
   .top-bar {
     display: flex; align-items: center; justify-content: space-between;
-    padding: 14px 28px;
-    background: #161b22;
+    padding: 16px 28px;
+    background: linear-gradient(135deg, #161b22 0%, #1a2030 100%);
     border: 1px solid #21262d;
-    border-radius: 14px;
-    margin-bottom: 28px;
+    border-radius: 16px;
+    margin-bottom: 24px;
   }
-  .top-title   { font-size: 1.2rem; font-weight: 800; color: #f0f6fc; }
-  .top-date    { font-size: 1.1rem; font-weight: 700; color: #f0f6fc; text-align: center; }
-  .top-sub     { font-size: 0.72rem; color: #8b949e; text-align: center; margin-top: 3px; }
+  .top-title { font-size: 1.15rem; font-weight: 800; color: #f0f6fc; letter-spacing: -0.3px; }
+  .top-date  { font-size: 1.05rem; font-weight: 700; color: #f0f6fc; text-align: center; }
+  .top-sub   { font-size: 0.7rem; color: #8b949e; text-align: center; margin-top: 4px; }
 
   /* Source pill */
   .pill { display: inline-block; padding: 5px 14px; border-radius: 20px;
-          font-size: 0.7rem; font-weight: 700; letter-spacing: .5px; text-transform: uppercase; }
-  .pill-live   { background: rgba(63,185,80,.15);  color: #3fb950; border: 1px solid rgba(63,185,80,.35); }
-  .pill-local  { background: rgba(210,153,34,.15); color: #d29922; border: 1px solid rgba(210,153,34,.35); }
-  .pill-demo   { background: rgba(88,166,255,.15); color: #58a6ff; border: 1px solid rgba(88,166,255,.35); }
+          font-size: 0.68rem; font-weight: 700; letter-spacing: .5px; text-transform: uppercase; white-space: nowrap; }
+  .pill-live  { background: rgba(63,185,80,.15);  color: #3fb950; border: 1px solid rgba(63,185,80,.35); }
+  .pill-local { background: rgba(210,153,34,.15); color: #d29922; border: 1px solid rgba(210,153,34,.35); }
+  .pill-demo  { background: rgba(88,166,255,.15); color: #58a6ff; border: 1px solid rgba(88,166,255,.35); }
 
-  /* Game card */
-  .card {
-    background: #161b22;
-    border: 1px solid #21262d;
-    border-radius: 16px;
-    padding: 20px 20px 14px 20px;
-    margin-bottom: 20px;
-    transition: border-color .2s;
+  /* Matchup header row (pure HTML, no nested Streamlit columns) */
+  .matchup-row {
+    display: flex; align-items: center; justify-content: space-between;
+    gap: 8px; padding: 4px 0 12px 0;
   }
-  .card:hover { border-color: #30363d; }
-
-  /* Team display */
-  .team-abbr  { font-size: 1.6rem; font-weight: 900; color: #f0f6fc; line-height: 1; }
-  .team-city  { font-size: 0.68rem; color: #8b949e; margin-top: 3px; }
-  .home-tag   { font-size: 0.58rem; font-weight: 700; color: #58a6ff;
-                text-transform: uppercase; letter-spacing: .5px; margin-top: 2px; }
-  .vs-col     { text-align: center; }
-  .at-sign    { font-size: 0.7rem; font-weight: 700; color: #484f58;
-                text-transform: uppercase; letter-spacing: 1px; }
-  .tip-time   { font-size: 0.82rem; font-weight: 600; color: #8b949e; margin-top: 4px; }
+  .team-side {
+    display: flex; align-items: center; gap: 12px;
+    flex: 1; min-width: 0;
+  }
+  .team-side.home { flex-direction: row-reverse; text-align: right; }
+  .team-logo { width: 48px; height: 48px; object-fit: contain; flex-shrink: 0; }
+  .team-info { min-width: 0; }
+  .team-abbr {
+    font-size: 1.55rem; font-weight: 900; color: #f0f6fc;
+    line-height: 1; white-space: nowrap;
+  }
+  .team-city {
+    font-size: 0.67rem; color: #8b949e; margin-top: 3px;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    max-width: 140px;
+  }
+  .home-tag {
+    font-size: 0.56rem; font-weight: 700; color: #58a6ff;
+    text-transform: uppercase; letter-spacing: .6px; margin-top: 3px;
+  }
+  .vs-center { text-align: center; flex-shrink: 0; min-width: 70px; }
+  .at-sign   { font-size: 0.7rem; font-weight: 700; color: #484f58;
+               text-transform: uppercase; letter-spacing: 1px; }
+  .tip-time  { font-size: 0.8rem; font-weight: 600; color: #8b949e; margin-top: 5px;
+               white-space: nowrap; }
 
   /* Stat pill */
   .sp {
-    background: #0d1117; border: 1px solid #21262d; border-radius: 9px;
-    padding: 8px 10px; text-align: center; flex: 1;
+    background: #0d1117; border: 1px solid #21262d; border-radius: 10px;
+    padding: 9px 8px; text-align: center; min-width: 0;
   }
-  .sp-label { font-size: 0.6rem; color: #484f58; text-transform: uppercase; letter-spacing: .4px; }
-  .sp-val   { font-size: 1rem; font-weight: 800; color: #f0f6fc; margin-top: 2px; }
+  .sp-label {
+    font-size: 0.58rem; color: #484f58; text-transform: uppercase;
+    letter-spacing: .4px; word-break: break-word; line-height: 1.3;
+  }
+  .sp-val { font-size: 0.97rem; font-weight: 800; color: #f0f6fc; margin-top: 3px; white-space: nowrap; }
 
   /* Badges */
   .badge { display: inline-block; padding: 3px 10px; border-radius: 20px;
-           font-size: 0.63rem; font-weight: 700; text-transform: uppercase; letter-spacing: .5px; }
+           font-size: 0.62rem; font-weight: 700; text-transform: uppercase;
+           letter-spacing: .5px; white-space: nowrap; }
   .b-green  { background: rgba(63,185,80,.15);   color: #3fb950; border: 1px solid rgba(63,185,80,.3); }
   .b-red    { background: rgba(248,81,73,.15);   color: #f85149; border: 1px solid rgba(248,81,73,.3); }
   .b-yellow { background: rgba(210,153,34,.15);  color: #d29922; border: 1px solid rgba(210,153,34,.3); }
   .b-purple { background: rgba(188,140,255,.15); color: #bc8cff; border: 1px solid rgba(188,140,255,.3); }
   .b-blue   { background: rgba(88,166,255,.15);  color: #58a6ff; border: 1px solid rgba(88,166,255,.3); }
 
-  /* Insight strip */
+  /* Insight / edge strips */
   .insight {
     background: rgba(88,166,255,.06); border-left: 3px solid #58a6ff;
     padding: 8px 13px; border-radius: 0 8px 8px 0;
-    font-size: 0.78rem; color: #c9d1d9; margin-top: 10px;
+    font-size: 0.77rem; color: #c9d1d9; margin-top: 10px; line-height: 1.5;
   }
   .edge-strip {
     background: rgba(63,185,80,.07); border-left: 3px solid #3fb950;
     padding: 8px 13px; border-radius: 0 8px 8px 0;
-    font-size: 0.78rem; color: #c9d1d9; margin-top: 6px;
+    font-size: 0.77rem; color: #c9d1d9; margin-top: 6px; line-height: 1.5;
   }
 
-  /* Divider inside card */
-  .card-divider { border-top: 1px solid #21262d; margin: 12px 0 10px 0; }
-
   /* Section micro-label */
-  .sec { font-size: 0.62rem; font-weight: 700; color: #484f58;
-         text-transform: uppercase; letter-spacing: .8px; margin: 10px 0 6px 0; }
+  .sec {
+    font-size: 0.6rem; font-weight: 700; color: #484f58;
+    text-transform: uppercase; letter-spacing: .9px; margin: 12px 0 7px 0;
+  }
 
   /* Tabs */
   .stTabs [data-baseweb="tab-list"] {
@@ -124,7 +137,7 @@ st.markdown("""
   }
   .stTabs [data-baseweb="tab"] {
     border-radius: 7px; color: #8b949e;
-    font-size: 0.78rem; font-weight: 600; padding: 5px 14px;
+    font-size: 0.76rem; font-weight: 600; padding: 5px 14px;
   }
   .stTabs [aria-selected="true"] {
     background: #21262d !important; color: #f0f6fc !important;
@@ -155,14 +168,6 @@ _AXIS = dict(gridcolor="#21262d", zerolinecolor="#21262d", tickfont=dict(size=11
 
 
 # Helpers
-def _logo(team_id, width=44):
-    try:
-        tid = int(team_id)
-    except (ValueError, TypeError):
-        tid = 1610612747
-    st.image(f"https://cdn.nba.com/logos/nba/{tid}/primary/L/logo.svg", width=width)
-
-
 def _fmt_spread(v):
     return f"{v:+.1f}" if isinstance(v, (int, float)) and not pd.isna(v) else "—"
 
@@ -661,10 +666,10 @@ def _tab_betting(g):
     st.markdown("<div class='sec'>Lines</div>", unsafe_allow_html=True)
     c1, c2, c3, c4 = st.columns(4)
     lines = [
-        (c1, "Spread",      _fmt_spread(g.get("spread_away"))),
-        (c2, "O/U",         _fmt_total(g.get("total_over"))),
-        (c3, f"{away} ML",  _fmt_ml(g.get("moneyline_away"))),
-        (c4, f"{home} ML",  _fmt_ml(g.get("moneyline_home"))),
+        (c1, "Spread",    _fmt_spread(g.get("spread_away"))),
+        (c2, "O/U",       _fmt_total(g.get("total_over"))),
+        (c3, f"{away} ML", _fmt_ml(g.get("moneyline_away"))),
+        (c4, f"{home} ML", _fmt_ml(g.get("moneyline_home"))),
     ]
     for col, lbl, val in lines:
         with col:
@@ -684,9 +689,9 @@ def _tab_betting(g):
 
     m1, m2, m3 = st.columns(3)
     with m1:
-        st.markdown(f"<div class='sp'><div class='sp-label'>Market {home}%</div><div class='sp-val'>{implied:.1f}%</div></div>", unsafe_allow_html=True)
+        st.markdown(f"<div class='sp'><div class='sp-label'>Market Win%</div><div class='sp-val'>{implied:.1f}%</div></div>", unsafe_allow_html=True)
     with m2:
-        st.markdown(f"<div class='sp'><div class='sp-label'>Model {home}%</div><div class='sp-val'>{model:.1f}%</div></div>", unsafe_allow_html=True)
+        st.markdown(f"<div class='sp'><div class='sp-label'>Model Win%</div><div class='sp-val'>{model:.1f}%</div></div>", unsafe_allow_html=True)
     with m3:
         st.markdown(f"<div class='sp'><div class='sp-label'>Edge</div><div class='sp-val' style='color:{diff_color}'>{diff:+.1f}%</div></div>", unsafe_allow_html=True)
 
@@ -761,6 +766,14 @@ def _tab_form(g):
 
 
 # Game card
+def _team_logo_url(team_id):
+    try:
+        tid = int(team_id)
+    except (ValueError, TypeError):
+        tid = 1610612747
+    return f"https://cdn.nba.com/logos/nba/{tid}/primary/L/logo.svg"
+
+
 def render_game_card(g):
     home_abbr = g.get("home_abbr", "")
     away_abbr = g.get("away_abbr", "")
@@ -769,50 +782,44 @@ def render_game_card(g):
     tip       = g.get("game_status", "TBD")
     away_pct  = g.get("ml_away_pct", 50)
     home_pct  = g.get("ml_home_pct", 50)
+    home_logo = _team_logo_url(home_id)
+    away_logo = _team_logo_url(away_id)
 
     with st.container(border=True):
-        left, mid, right = st.columns([5, 2, 5])
+        # Pure-HTML matchup header — no nested columns so nothing gets clipped
+        st.markdown(
+            f"""<div class="matchup-row">
+              <div class="team-side away">
+                <img class="team-logo" src="{away_logo}" alt="{away_abbr}">
+                <div class="team-info">
+                  <div class="team-abbr">{away_abbr}</div>
+                  <div class="team-city">{g.get('away_team', away_abbr)}</div>
+                </div>
+              </div>
+              <div class="vs-center">
+                <div class="at-sign">@</div>
+                <div class="tip-time">{tip}</div>
+              </div>
+              <div class="team-side home">
+                <img class="team-logo" src="{home_logo}" alt="{home_abbr}">
+                <div class="team-info">
+                  <div class="team-abbr">{home_abbr}</div>
+                  <div class="team-city">{g.get('home_team', home_abbr)}</div>
+                  <div class="home-tag">Home</div>
+                </div>
+              </div>
+            </div>""",
+            unsafe_allow_html=True,
+        )
 
-        with left:
-            la, lb = st.columns([1, 3])
-            with la:
-                _logo(away_id, 44)
-            with lb:
-                st.markdown(
-                    f"<div class='team-abbr'>{away_abbr}</div>"
-                    f"<div class='team-city'>{g.get('away_team', away_abbr)}</div>",
-                    unsafe_allow_html=True,
-                )
-
-        with mid:
-            st.markdown(
-                f"<div class='vs-col' style='padding-top:8px;'>"
-                f"<div class='at-sign'>@</div>"
-                f"<div class='tip-time'>{tip}</div>"
-                f"</div>",
-                unsafe_allow_html=True,
-            )
-
-        with right:
-            ra, rb = st.columns([1, 3])
-            with ra:
-                _logo(home_id, 44)
-            with rb:
-                st.markdown(
-                    f"<div class='team-abbr'>{home_abbr}</div>"
-                    f"<div class='team-city'>{g.get('home_team', home_abbr)}</div>"
-                    f"<div class='home-tag'>Home</div>",
-                    unsafe_allow_html=True,
-                )
-
-        # win probability bar (plotly)
+        # Win probability bar
         st.plotly_chart(
             _prob_bar_chart(away_abbr, home_abbr, away_pct, home_pct),
             use_container_width=True,
             config={"displayModeBar": False},
         )
 
-        # detail tabs
+        # Detail tabs
         t1, t2, t3, t4 = st.tabs(["Overview", "Betting", "Injuries", "Form"])
         with t1: _tab_overview(g)
         with t2: _tab_betting(g)
