@@ -27,7 +27,14 @@ jobs:
           cache: 'pip'
 
       - name: Install dependencies
-        run: pip install -r requirements.txt
+        run: |
+          pip install -r requirements.txt
+          pip install -r requirements-dev.txt
+
+      # unit tests gate the pipeline: if model math or config mappings break,
+      # don't ship bad data downstream
+      - name: Run unit tests
+        run: pytest -q
 
       - name: Create data directory
         run: mkdir -p data/raw
