@@ -13,8 +13,11 @@ env/
 .ipynb_checkpoints/
 */.ipynb_checkpoints/
 
-# Data
-data/
+# Data: ignore everything in data/ except the two small backtest output
+# CSVs the dashboard's Model Performance section reads on a fresh clone
+data/*
+!data/backtest_summary.csv
+!data/backtest_games.csv
 
 # IDEs and Editors
 .vscode/

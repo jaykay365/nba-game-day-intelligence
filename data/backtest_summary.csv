@@ -1,0 +1,2 @@
+games_scored,model_accuracy,brier_score,baseline_home,baseline_net_rtg,window_days,generated_at
+1031,0.6295,0.2271,0.5529,0.6208,200,2026-06-10

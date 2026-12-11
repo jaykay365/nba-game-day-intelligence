@@ -1,0 +1,38 @@
+from config import (
+    NBA_TEAMS,
+    TEAM_ABBR_TO_ID,
+    TEAM_ID_TO_ABBR,
+    resolve_team_abbr,
+)
+
+
+def test_thirty_teams():
+    assert len(NBA_TEAMS) == 30
+
+
+def test_id_round_trip():
+    for abbr, team_id in TEAM_ABBR_TO_ID.items():
+        assert TEAM_ID_TO_ABBR[team_id] == abbr
+
+
+def test_resolve_full_names():
+    assert resolve_team_abbr("Los Angeles Lakers") == "LAL"
+    assert resolve_team_abbr("San Antonio Spurs") == "SAS"
+    assert resolve_team_abbr("New York Knicks") == "NYK"
+
+
+def test_resolve_odds_api_variant():
+    assert resolve_team_abbr("Los Angeles Clippers") == "LAC"
+
+
+def test_resolve_city_names():
+    assert resolve_team_abbr("Golden State") == "GSW"
+    assert resolve_team_abbr("Oklahoma City") == "OKC"
+
+
+def test_resolve_abbreviation_passthrough():
+    assert resolve_team_abbr("BOS") == "BOS"
+
+
+def test_unknown_returns_none():
+    assert resolve_team_abbr("Seattle SuperSonics") is None
