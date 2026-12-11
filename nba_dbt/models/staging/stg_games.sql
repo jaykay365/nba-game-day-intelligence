@@ -14,7 +14,13 @@ renamed as (
         try_cast(home_team_id as bigint)     as home_team_id,
         try_cast(visitor_team_id as bigint)  as away_team_id,
         upper(trim(home_team))               as home_team_abbr,
-        upper(trim(away_team))               as away_team_abbr
+        upper(trim(away_team))               as away_team_abbr,
+        -- playoff metadata (null for files scraped before these columns existed)
+        try_cast(season_type as integer)     as season_type,
+        game_note                            as game_note,
+        series_summary                       as series_summary,
+        try_cast(home_score as integer)      as home_score,
+        try_cast(away_score as integer)      as away_score
     from source
     where game_id is not null
       and game_id != ''

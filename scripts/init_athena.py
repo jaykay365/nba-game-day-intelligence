@@ -96,7 +96,12 @@ TABLE_DEFS = {
         home_team_id     string,
         visitor_team_id  string,
         home_team        string,
-        away_team        string
+        away_team        string,
+        season_type      string,
+        game_note        string,
+        series_summary   string,
+        home_score       string,
+        away_score       string
     """),
 
     "raw_odds": ("odds", """
@@ -131,7 +136,8 @@ TABLE_DEFS = {
         last_5_pts_for     string,
         last_5_pts_against string,
         last_5_net_rtg     string,
-        date               string
+        date               string,
+        rest_days          string
     """),
 }
 

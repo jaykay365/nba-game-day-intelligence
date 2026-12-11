@@ -69,6 +69,11 @@ select
     g.away_team_abbr,
     g.home_team_id,
     g.away_team_id,
+    g.season_type,
+    g.game_note,
+    g.series_summary,
+    g.home_score,
+    g.away_score,
 
     -- odds (latest)
     o.bookmaker,
@@ -85,6 +90,7 @@ select
     hf.last5_pts_for     as home_last5_pts_for,
     hf.last5_pts_against as home_last5_pts_against,
     hf.last5_net_rtg     as home_last5_net_rtg,
+    hf.rest_days         as home_rest_days,
 
     -- away form (latest)
     af.last5_w           as away_last5_w,
@@ -92,6 +98,7 @@ select
     af.last5_pts_for     as away_last5_pts_for,
     af.last5_pts_against as away_last5_pts_against,
     af.last5_net_rtg     as away_last5_net_rtg,
+    af.rest_days         as away_rest_days,
 
     -- injury counts (latest snapshot per team)
     coalesce(h_inj.players_out,          0) as home_players_out,

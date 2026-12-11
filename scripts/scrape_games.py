@@ -63,6 +63,15 @@ def fetch_games(target_date: datetime) -> pd.DataFrame | None:
         home_abbr = ESPN_ABBR_FIX.get(home["team"]["abbreviation"], home["team"]["abbreviation"])
         away_abbr = ESPN_ABBR_FIX.get(away["team"]["abbreviation"], away["team"]["abbreviation"])
 
+        # playoff metadata: season.type 3 = post-season; series summary like
+        # "NY leads series 3-1"; notes like "NBA Finals - Game 4"
+        season_type = (event.get("season") or {}).get("type", "")
+        notes = comp.get("notes") or []
+        game_note = notes[0].get("headline", "") if notes else ""
+        series_summary = (comp.get("series") or {}).get("summary", "")
+
+        # New columns are appended at the end so the positional CSV mapping
+        # in the Glue raw_games table stays valid for older files.
         rows.append({
             "GAME_DATE_EST": date_str,
             "GAME_ID": event.get("id", ""),
@@ -71,6 +80,11 @@ def fetch_games(target_date: datetime) -> pd.DataFrame | None:
             "VISITOR_TEAM_ID": TEAM_ABBR_TO_ID.get(away_abbr, 0),
             "HOME_TEAM": home_abbr,
             "AWAY_TEAM": away_abbr,
+            "SEASON_TYPE": season_type,
+            "GAME_NOTE": game_note,
+            "SERIES_SUMMARY": series_summary,
+            "HOME_SCORE": home.get("score", ""),
+            "AWAY_SCORE": away.get("score", ""),
         })
 
     log.info("found %d games", len(rows))
@@ -85,6 +99,7 @@ def fetch_all_form(n_games: int = 5, lookback_days: int = 14) -> pd.DataFrame:
     """
     log.info("building team form (last %d days)", lookback_days)
     team_games: dict[str, list] = {}
+    last_played: dict[str, int] = {}  # days_ago of each team's most recent game
 
     for days_ago in range(1, lookback_days + 1):
         d = (datetime.now() - timedelta(days=days_ago)).strftime("%Y%m%d")
@@ -109,6 +124,8 @@ def fetch_all_form(n_games: int = 5, lookback_days: int = 14) -> pd.DataFrame:
 
                 if abbr not in team_games:
                     team_games[abbr] = []
+                    # first sighting walking backwards = most recent game
+                    last_played[abbr] = days_ago
                 # cap at n_games per team
                 if len(team_games[abbr]) < n_games:
                     team_games[abbr].append({
@@ -133,6 +150,8 @@ def fetch_all_form(n_games: int = 5, lookback_days: int = 14) -> pd.DataFrame:
             f"last_{n_games}_pts_for": round(avg_pts, 1),
             f"last_{n_games}_pts_against": round(avg_opp, 1),
             f"last_{n_games}_net_rtg": round(avg_pts - avg_opp, 1),
+            # 0 = played yesterday (back-to-back tonight), 1 = one day off, ...
+            "rest_days": last_played[abbr] - 1,
         })
 
     log.info("built form for %d teams", len(rows))
@@ -145,21 +164,26 @@ def main():
     date_str = today.strftime("%Y-%m-%d")
     os.makedirs(RAW_DIR, exist_ok=True)
 
-    # today's slate
+    # today's slate. An empty slate (off days, deep offseason) is a normal
+    # condition, not a failure — exit 0 so the CI cron doesn't go red.
     games_df = fetch_games(today)
     if games_df is None or games_df.empty:
-        log.error("no games today, exiting")
-        raise SystemExit(1)
-
-    path = os.path.join(RAW_DIR, f"games_{date_str}.csv")
-    games_df.to_csv(path, index=False)
-    log.info("saved %d games to %s", len(games_df), path)
+        log.info("no games scheduled for %s; nothing to write", date_str)
+    else:
+        path = os.path.join(RAW_DIR, f"games_{date_str}.csv")
+        games_df.to_csv(path, index=False)
+        log.info("saved %d games to %s", len(games_df), path)
 
     # form for everyone (we don't filter to playing teams since the dbt
     # model joins by id and the extra teams are cheap)
     form_df = fetch_all_form(n_games=5, lookback_days=14)
     if not form_df.empty:
         form_df["date"] = date_str
+        # explicit order: rest_days must stay after date so the positional
+        # Glue mapping for raw_form keeps working on older files
+        cols = ["team_id", "last_5_w", "last_5_l", "last_5_pts_for",
+                "last_5_pts_against", "last_5_net_rtg", "date", "rest_days"]
+        form_df = form_df[cols]
         form_path = os.path.join(RAW_DIR, f"form_{date_str}.csv")
         form_df.to_csv(form_path, index=False)
         log.info("saved form to %s", form_path)
