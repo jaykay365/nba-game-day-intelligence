@@ -14,10 +14,11 @@ from config import NBA_TEAMS, TEAM_ABBR_TO_ID, TEAM_ABBR_TO_NAME
 
 # Realistic 2025-26 season team profiles: (tier, off_rtg, def_rtg, pace)
 TEAM_PROFILES = {
+    "NYK": ("contender", 116.8, 108.2, 98.5),   # 2026 Finals — Knicks
+    "SAS": ("contender", 115.5, 107.8, 100.1),  # 2026 Finals — Spurs (Wembanyama)
     "BOS": ("contender", 118.5, 108.2, 99.1),
     "OKC": ("contender", 117.8, 107.5, 100.3),
     "CLE": ("contender", 116.2, 107.0, 96.8),
-    "NYK": ("contender", 115.9, 109.1, 98.2),
     "DEN": ("playoff", 115.4, 110.5, 97.6),
     "MIL": ("playoff", 116.1, 111.3, 99.7),
     "DAL": ("playoff", 114.8, 110.8, 98.9),
@@ -37,7 +38,6 @@ TEAM_PROFILES = {
     "ATL": ("rebuilding", 111.2, 114.1, 100.1),
     "NOP": ("rebuilding", 110.0, 113.5, 98.8),
     "TOR": ("rebuilding", 108.8, 113.2, 99.0),
-    "SAS": ("rebuilding", 109.2, 114.5, 99.3),
     "POR": ("rebuilding", 110.5, 115.0, 100.5),
     "CHA": ("rebuilding", 107.8, 114.8, 97.2),
     "BKN": ("rebuilding", 108.0, 115.2, 98.5),
@@ -46,26 +46,24 @@ TEAM_PROFILES = {
     "WAS": ("rebuilding", 107.2, 115.8, 99.5),
 }
 
-# Realistic injury data for demonstration
+# Injury data reflecting 2026 NBA Finals and current rosters
 DEMO_INJURIES = [
+    # Finals teams (SAS/NYK) — sourced from ESPN 2026-06-07
+    ("SAS", "David Jones Garcia", "F", "Out", "Surgery"),
+    ("NYK", "Mitchell Robinson", "C", "Out", "Left ankle surgery"),
+    ("NYK", "Precious Achiuwa", "PF", "Questionable", "Right knee soreness"),
+    # Supporting cast
     ("LAL", "Anthony Davis", "PF/C", "Day-To-Day", "Left knee soreness"),
-    ("LAL", "Gabe Vincent", "SG", "Out", "Left knee surgery"),
     ("GSW", "Andrew Wiggins", "SF", "Questionable", "Right ankle sprain"),
     ("BOS", "Kristaps Porzingis", "C", "Out", "Right ankle surgery recovery"),
-    ("BOS", "Jrue Holiday", "SG", "Probable", "Right knee management"),
-    ("NYK", "Mitchell Robinson", "C", "Out", "Left ankle surgery"),
+    ("OKC", "Shai Gilgeous-Alexander", "PG", "Probable", "Right ankle management"),
+    ("CLE", "Darius Garland", "PG", "Day-To-Day", "Right hand soreness"),
     ("DEN", "Aaron Gordon", "PF", "Questionable", "Right calf strain"),
-    ("MIL", "Khris Middleton", "SF", "Out", "Right ankle surgery"),
     ("MIL", "Damian Lillard", "PG", "Probable", "Right calf management"),
     ("DAL", "Luka Doncic", "PG", "Day-To-Day", "Left knee tendinopathy"),
-    ("PHX", "Bradley Beal", "SG", "Out", "Left hip strain"),
-    ("MIN", "Karl-Anthony Towns", "C", "Probable", "Right knee management"),
     ("PHI", "Joel Embiid", "C", "Out", "Left knee management"),
-    ("PHI", "Robert Covington", "PF", "Day-To-Day", "Right knee soreness"),
     ("MIA", "Jimmy Butler", "SF", "Questionable", "Right knee inflammation"),
     ("CHI", "Lonzo Ball", "PG", "Out", "Left knee surgery"),
-    ("NOP", "Zion Williamson", "PF", "Out", "Left hamstring strain"),
-    ("SAS", "Devin Vassell", "SG", "Day-To-Day", "Right knee soreness"),
 ]
 
 
@@ -82,39 +80,43 @@ def _generate_form(abbr: str, rng: np.random.Generator) -> dict:
     pts_for = round(off_rtg * TEAM_PROFILES[abbr][3] / 100 + rng.normal(0, 3), 1)
     pts_against = round(def_rtg * TEAM_PROFILES[abbr][3] / 100 + rng.normal(0, 3), 1)
 
-    # Column names match the CSV output from scrape_games.py (team_id, last_5_*)
+    # Schema mirrors the CSV output of scrape_games.py exactly
     return {
         "team_id":           TEAM_ABBR_TO_ID[abbr],
-        "team_abbr":         abbr,
         "last_5_w":          wins,
         "last_5_l":          losses,
         "last_5_pts_for":    pts_for,
         "last_5_pts_against":pts_against,
         "last_5_net_rtg":    round(net_rtg, 1),
-        "off_rtg":           round(off_rtg, 1),
-        "def_rtg":           round(def_rtg, 1),
-        "pace":              TEAM_PROFILES[abbr][3],
+        "rest_days":         int(rng.choice([0, 1, 2, 3], p=[.15, .6, .15, .1])),
     }
 
 
 def _generate_spread(home_abbr: str, away_abbr: str, rng: np.random.Generator) -> float:
-    """Generate realistic point spread based on team profiles."""
+    """Generate realistic point spread based on team profiles.
+
+    Returns spread_away: positive = away is underdog (home favored).
+    e.g. +4.0 means the home team is -4, away is +4.
+    """
     home_net = TEAM_PROFILES[home_abbr][1] - TEAM_PROFILES[home_abbr][2]
     away_net = TEAM_PROFILES[away_abbr][1] - TEAM_PROFILES[away_abbr][2]
     home_court = 3.2
-    raw = -(home_net - away_net + home_court) + rng.normal(0, 0.5)
+    raw = (home_net - away_net + home_court) + rng.normal(0, 0.5)
     return round(raw * 2) / 2  # Round to nearest 0.5
 
 
 def _spread_to_moneyline(spread: float) -> tuple[int, int]:
-    """Convert spread to approximate moneylines."""
+    """Convert spread_away to approximate (ml_home, ml_away) moneylines.
+
+    spread_away > 0 means home team is favored.
+    """
     if abs(spread) < 1:
         return -110, -110
     fav_ml = int(-110 - abs(spread) * 18)
     dog_ml = int(100 + abs(spread) * 16)
     fav_ml = max(fav_ml, -800)
     dog_ml = min(dog_ml, 600)
-    return (fav_ml, dog_ml) if spread < 0 else (dog_ml, fav_ml)
+    return (fav_ml, dog_ml) if spread > 0 else (dog_ml, fav_ml)
 
 
 def generate_demo_slate(n_games: int = 7, seed: int = None) -> dict:
@@ -128,19 +130,21 @@ def generate_demo_slate(n_games: int = 7, seed: int = None) -> dict:
         seed = int(datetime.now(est).strftime("%Y%m%d"))
     rng = np.random.default_rng(seed)
 
-    # interesting matchup pool to sample from
+    # interesting matchup pool — Finals game pinned first
     matchup_pool = [
-        ("LAL", "GSW"), ("BOS", "NYK"), ("MIL", "CLE"),
+        ("SAS", "NYK"),  # 2026 NBA Finals Game 5 (always shown first)
+        ("LAL", "GSW"), ("BOS", "OKC"), ("MIL", "CLE"),
         ("DEN", "PHX"), ("DAL", "MIN"), ("PHI", "MIA"),
-        ("OKC", "SAC"), ("LAC", "HOU"), ("CHI", "IND"),
-        ("ATL", "ORL"), ("MEM", "SAS"), ("NOP", "POR"),
+        ("LAC", "HOU"), ("CHI", "IND"),
+        ("ATL", "ORL"), ("MEM", "BKN"), ("NOP", "POR"),
     ]
-    rng.shuffle(matchup_pool)
-    matchups = matchup_pool[:n_games]
+    rest = matchup_pool[1:]
+    rng.shuffle(rest)
+    matchups = [matchup_pool[0]] + rest[:n_games - 1]  # Finals game always first
 
-    # Tip-off times (ET)
-    tip_times = ["7:00 PM ET", "7:30 PM ET", "8:00 PM ET", "8:00 PM ET",
-                 "8:30 PM ET", "9:00 PM ET", "9:30 PM ET", "10:00 PM ET", "10:30 PM ET"]
+    # Tip-off times — Finals game pinned at 8:30 PM ET
+    tip_times = ["8:30 PM ET", "7:00 PM ET", "7:30 PM ET", "8:00 PM ET",
+                 "9:00 PM ET", "9:30 PM ET", "10:00 PM ET", "10:30 PM ET", "10:30 PM ET"]
 
     est = pytz.timezone("US/Eastern")
     today = datetime.now(est).strftime("%Y-%m-%d")
@@ -152,6 +156,7 @@ def generate_demo_slate(n_games: int = 7, seed: int = None) -> dict:
 
     for i, (away, home) in enumerate(matchups):
         game_id = f"002260{900 + i}"
+        is_finals = (away, home) == matchup_pool[0]
         spread_away = _generate_spread(home, away, rng)
         total = round(
             (TEAM_PROFILES[home][3] + TEAM_PROFILES[away][3]) / 2
@@ -172,16 +177,23 @@ def generate_demo_slate(n_games: int = 7, seed: int = None) -> dict:
             "away_team": TEAM_ABBR_TO_NAME[away],
             "home_abbr": home,
             "away_abbr": away,
+            # mirrors the playoff metadata scrape_games.py captures
+            "season_type": 3 if is_finals else 2,
+            "game_note": "NBA Finals - Game 5" if is_finals else "",
+            "series_summary": "NYK leads series 3-1" if is_finals else "",
+            "home_score": "",
+            "away_score": "",
         })
 
+        # Schema mirrors the CSV output of scrape_odds.py exactly
         odds.append({
-            "game_id": game_id,
+            "game_id_txt": game_id,
             "commence_time": f"{today}T{19 + i % 4}:00:00Z",
             "home_team": TEAM_ABBR_TO_NAME[home],
             "away_team": TEAM_ABBR_TO_NAME[away],
             "bookmaker": "DraftKings",
-            "moneyline_home": ml_home,
-            "moneyline_away": ml_away,
+            "ml_home": ml_home,
+            "ml_away": ml_away,
             "spread_home": -spread_away,
             "spread_away": spread_away,
             "total_over": total,

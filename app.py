@@ -7,9 +7,9 @@ a logistic-regression win probability model on top of the spread.
 import streamlit as st
 import pandas as pd
 import plotly.graph_objects as go
-import plotly.express as px
 import io
 import os
+import re
 import time
 import pytz
 from datetime import datetime
@@ -17,9 +17,12 @@ from datetime import datetime
 from config import (
     AWS_REGION, S3_ATHENA_RESULTS, GLUE_DATABASE,
     TEAM_ABBR_TO_ID, TEAM_ABBR_TO_NAME,
-    RAW_DIR, DATA_MODE,
+    RAW_DIR, DATA_DIR, DATA_MODE,
 )
-from models.win_probability import predict_game, implied_probability_from_moneyline
+from models.win_probability import (
+    predict_game, implied_probability_from_moneyline,
+    expected_value, kelly_fraction,
+)
 from data_demo import generate_demo_slate
 
 # Page config (theme lives in .streamlit/config.toml)
@@ -43,6 +46,7 @@ st.markdown("""
   /* Top header */
   .top-bar {
     display: flex; align-items: center; justify-content: space-between;
+    flex-wrap: wrap; gap: 10px;
     padding: 16px 28px;
     background: linear-gradient(135deg, #161b22 0%, #1a2030 100%);
     border: 1px solid #21262d;
@@ -78,18 +82,20 @@ st.markdown("""
   }
   .team-city {
     font-size: 0.67rem; color: #8b949e; margin-top: 3px;
-    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
-    max-width: 140px;
+    line-height: 1.25; max-width: 150px;
   }
   .home-tag {
     font-size: 0.56rem; font-weight: 700; color: #58a6ff;
     text-transform: uppercase; letter-spacing: .6px; margin-top: 3px;
   }
-  .vs-center { text-align: center; flex-shrink: 0; min-width: 70px; }
+  .vs-center { text-align: center; flex-shrink: 0; min-width: 86px; }
   .at-sign   { font-size: 0.7rem; font-weight: 700; color: #484f58;
                text-transform: uppercase; letter-spacing: 1px; }
   .tip-time  { font-size: 0.8rem; font-weight: 600; color: #8b949e; margin-top: 5px;
                white-space: nowrap; }
+  .final-score { font-size: 1.15rem; font-weight: 800; color: #f0f6fc; margin-top: 4px;
+                 white-space: nowrap; letter-spacing: 0.5px; }
+  .chart-note { font-size: 0.7rem; color: #8b949e; margin: -6px 0 14px 2px; line-height: 1.45; }
 
   /* Stat pill */
   .sp {
@@ -152,6 +158,42 @@ st.markdown("""
   div[data-testid="stMetricValue"] { color: #f0f6fc !important; }
   div[data-testid="stMetricDelta"] svg { display: none !important; }
 
+  /* Finals / playoff banner */
+  .finals-banner {
+    background: linear-gradient(135deg, #1a1a2e 0%, #0d1b3e 100%);
+    border: 1px solid #d4a017; border-radius: 14px;
+    padding: 14px 22px; margin-bottom: 20px;
+    display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  }
+  .finals-title { font-size: 1.0rem; font-weight: 900; color: #ffd700; letter-spacing: 0.5px; }
+  .finals-sub   { font-size: 0.72rem; color: #c9d1d9; margin-top: 3px; }
+  .series-pill  {
+    background: rgba(212,160,23,.18); border: 1px solid rgba(212,160,23,.4);
+    color: #ffd700; font-size: 0.7rem; font-weight: 700;
+    padding: 5px 14px; border-radius: 20px; white-space: nowrap;
+    text-transform: uppercase; letter-spacing: .5px;
+  }
+
+  /* Slate summary row */
+  .slate-summary {
+    display: flex; gap: 12px; margin-bottom: 20px;
+  }
+  .ss-card {
+    flex: 1; background: #0d1117; border: 1px solid #21262d;
+    border-radius: 12px; padding: 12px 16px; text-align: center;
+  }
+  .ss-val   { font-size: 1.3rem; font-weight: 800; color: #f0f6fc; }
+  .ss-label { font-size: 0.62rem; color: #484f58; text-transform: uppercase;
+              letter-spacing: .7px; margin-top: 3px; }
+
+  /* Game-card playoff tag */
+  .playoff-tag {
+    display: inline-block; padding: 2px 10px; border-radius: 20px;
+    font-size: 0.58rem; font-weight: 700; text-transform: uppercase;
+    letter-spacing: .6px; background: rgba(212,160,23,.15);
+    color: #ffd700; border: 1px solid rgba(212,160,23,.35); margin-bottom: 8px;
+  }
+
   /* Hide Streamlit chrome */
   #MainMenu, footer, .stDeployButton { visibility: hidden; }
 </style>
@@ -168,17 +210,100 @@ _AXIS = dict(gridcolor="#21262d", zerolinecolor="#21262d", tickfont=dict(size=11
 
 
 # Helpers
+def _num(v):
+    """Coerce to float, treating None/NaN/strings-of-junk as missing.
+    Numpy scalars from pandas fail isinstance(int/float) checks, so all
+    numeric gating goes through here."""
+    if v is None:
+        return None
+    try:
+        f = float(v)
+    except (TypeError, ValueError):
+        return None
+    return None if pd.isna(f) else f
+
 def _fmt_spread(v):
-    return f"{v:+.1f}" if isinstance(v, (int, float)) and not pd.isna(v) else "—"
+    n = _num(v)
+    return f"{n:+.1f}" if n is not None else "—"
 
 def _fmt_ml(v):
-    return f"{int(v):+d}" if isinstance(v, (int, float)) and not pd.isna(v) else "—"
+    n = _num(v)
+    return f"{int(n):+d}" if n is not None else "—"
 
 def _fmt_total(v):
-    return f"{v:.1f}" if isinstance(v, (int, float)) and not pd.isna(v) else "—"
+    n = _num(v)
+    return f"{n:.1f}" if n is not None else "—"
 
 def _fmt_net(v):
-    return f"{v:+.1f}" if isinstance(v, (int, float)) else "—"
+    n = _num(v)
+    return f"{n:+.1f}" if n is not None else "—"
+
+
+# ESPN's series summaries use their short team codes
+_ESPN_SHORT_FIX = {"GS": "GSW", "NY": "NYK", "NO": "NOP", "SA": "SAS"}
+
+def _normalize_series(summary: str) -> str:
+    for short, full in _ESPN_SHORT_FIX.items():
+        summary = re.sub(rf"\b{short}\b", full, summary)
+    return summary
+
+
+def _is_postseason(g) -> bool:
+    try:
+        if int(g.get("season_type") or 0) == 3:
+            return True
+    except (ValueError, TypeError):
+        pass
+    return bool(str(g.get("game_note") or "").strip())
+
+
+def render_playoff_banner(games: list):
+    """Banner with round + series status, driven by scraped ESPN metadata."""
+    candidates = [g for g in games if _is_postseason(g) and str(g.get("game_note") or "").strip()]
+    if not candidates:
+        return
+    # prefer the Finals if multiple playoff games are on the slate
+    g = next((c for c in candidates if "finals" in str(c.get("game_note")).lower()), candidates[0])
+
+    note   = str(g.get("game_note")).replace(" - ", " — ")
+    series = _normalize_series(str(g.get("series_summary") or "")).strip()
+    pill   = series if series else "Postseason"
+    sub    = (f"{g.get('away_team','')} at {g.get('home_team','')}"
+              f" &nbsp;·&nbsp; {g.get('game_status','')}")
+
+    st.markdown(
+        f"""<div class="finals-banner">
+          <div>
+            <div class="finals-title">🏆 {note}</div>
+            <div class="finals-sub">{sub}</div>
+          </div>
+          <span class="series-pill">{pill}</span>
+        </div>""",
+        unsafe_allow_html=True,
+    )
+
+
+def render_slate_summary(games: list):
+    """Single row of aggregate slate stats."""
+    n = len(games)
+    total_out = sum(g.get("home_players_out", 0) + g.get("away_players_out", 0) for g in games)
+    edges = sum(1 for g in games if g.get("ml_edge"))
+    avg_total = None
+    totals = [g.get("total_over") for g in games if isinstance(g.get("total_over"), (int, float))]
+    if totals:
+        avg_total = sum(totals) / len(totals)
+
+    cards = [
+        (str(n), "Games Today"),
+        (str(edges), "Model Edges"),
+        (str(total_out), "Players Out"),
+        (f"{avg_total:.1f}" if avg_total else "—", "Avg O/U"),
+    ]
+    parts = "".join(
+        f"<div class='ss-card'><div class='ss-val'>{v}</div><div class='ss-label'>{l}</div></div>"
+        for v, l in cards
+    )
+    st.markdown(f"<div class='slate-summary'>{parts}</div>", unsafe_allow_html=True)
 
 
 def _generate_insight(g):
@@ -219,24 +344,29 @@ def _generate_insight(g):
 
 # Plotly chart builders
 def _prob_bar_chart(away_abbr, home_abbr, away_pct, home_pct):
-    """Horizontal stacked bar showing win probability split."""
+    """Horizontal stacked bar showing win probability split.
+
+    Labels are pinned annotations at the bar edges instead of in-bar text,
+    so lopsided splits (e.g. 88/12) never hide the small side's label.
+    """
     fig = go.Figure()
     fig.add_trace(go.Bar(
-        name=away_abbr, x=[away_pct], y=[""], orientation="h",
-        marker_color="#388bfd",
-        text=f"<b>{away_abbr}  {away_pct}%</b>",
-        textposition="inside", insidetextanchor="middle",
-        textfont=dict(size=13, color="white"),
+        x=[away_pct], y=[""], orientation="h", marker_color="#388bfd",
         hovertemplate=f"{away_abbr}: {away_pct}% win probability<extra></extra>",
     ))
     fig.add_trace(go.Bar(
-        name=home_abbr, x=[home_pct], y=[""], orientation="h",
-        marker_color="#f85149",
-        text=f"<b>{home_abbr}  {home_pct}%</b>",
-        textposition="inside", insidetextanchor="middle",
-        textfont=dict(size=13, color="white"),
+        x=[home_pct], y=[""], orientation="h", marker_color="#f85149",
         hovertemplate=f"{home_abbr}: {home_pct}% win probability<extra></extra>",
     ))
+    fig.add_annotation(x=1.5, y=0, text=f"<b>{away_abbr} {away_pct}%</b>",
+                       showarrow=False, xanchor="left",
+                       font=dict(size=13, color="white"))
+    fig.add_annotation(x=98.5, y=0, text=f"<b>{home_abbr} {home_pct}%</b>",
+                       showarrow=False, xanchor="right",
+                       font=dict(size=13, color="white"))
+    # 50/50 reference tick
+    fig.add_shape(type="line", x0=50, x1=50, y0=-0.5, y1=0.5,
+                  line=dict(color="rgba(240,246,252,.45)", width=1, dash="dot"))
     fig.update_layout(
         paper_bgcolor="#161b22",
         plot_bgcolor="#0d1117",
@@ -277,8 +407,10 @@ def _form_chart(games):
         text=[f"{v:+.1f}" for v in df["Net Rtg"]],
         textposition="outside",
         textfont=dict(size=11, color="#c9d1d9"),
+        cliponaxis=False,
         hovertemplate="%{y}: %{x:+.1f} net rating (L5)<extra></extra>",
     ))
+    fig.add_vline(x=0, line=dict(color="#484f58", width=1))
     fig.update_layout(
         **_PLOTLY_BASE,
         height=max(280, len(rows) * 28),
@@ -296,8 +428,8 @@ def _market_vs_model_chart(games):
     for g in games:
         home = g.get("home_abbr", "")
         away = g.get("away_abbr", "")
-        ml_h = g.get("moneyline_home")
-        implied = implied_probability_from_moneyline(ml_h) * 100 if isinstance(ml_h, (int, float)) else 50
+        ml_h = _num(g.get("moneyline_home"))
+        implied = implied_probability_from_moneyline(ml_h) * 100 if ml_h is not None else 50
         model   = g.get("ml_home_pct", 50)
         rows.append({
             "Matchup": f"{away}@{home}",
@@ -326,14 +458,16 @@ def _market_vs_model_chart(games):
         textposition="outside", textfont=dict(size=10, color="#c9d1d9"),
         hovertemplate="%{x}<br>Model: %{y:.1f}%<extra></extra>",
     ))
+    fig.update_traces(cliponaxis=False)
+    fig.add_hline(y=50, line=dict(color="rgba(139,148,158,.4)", width=1, dash="dot"))
     fig.update_layout(
         **_PLOTLY_BASE,
         barmode="group",
         height=320,
         title=dict(text="Home Win %: Market vs Model", font=dict(size=13, color="#8b949e"), x=0),
-        yaxis=dict(title="Win %", range=[0, 100], ticksuffix="%", **_AXIS),
+        yaxis=dict(title="Win %", range=[0, 108], ticksuffix="%", **_AXIS),
         xaxis=dict(title="", **_AXIS),
-        legend=dict(orientation="h", y=1.1, x=1, xanchor="right",
+        legend=dict(orientation="h", y=1.12, x=1, xanchor="right",
                     font=dict(size=11, color="#8b949e"), bgcolor="rgba(0,0,0,0)"),
         bargap=0.25,
         margin=dict(l=0, r=0, t=48, b=0),
@@ -341,42 +475,50 @@ def _market_vs_model_chart(games):
     return fig
 
 
-def _spread_scatter(games):
-    """Scatter of Vegas spread vs model home win probability."""
+def _edge_chart(games):
+    """Diverging bars: how far the model leans away from the market, per game.
+
+    Right (green) = model likes the home team more than the market does;
+    left (red) = model likes the away team more.
+    """
     rows = []
     for g in games:
-        spread = g.get("spread_away")
-        model  = g.get("ml_home_pct", 50)
-        if isinstance(spread, (int, float)) and not pd.isna(spread):
-            rows.append({
-                "Matchup": f"{g.get('away_abbr','')}@{g.get('home_abbr','')}",
-                "Spread (Away)": spread,
-                "Model Home %": model,
-            })
+        ml_h = _num(g.get("moneyline_home"))
+        if ml_h is None:
+            continue
+        implied = implied_probability_from_moneyline(ml_h) * 100
+        model   = g.get("ml_home_pct", 50)
+        diff    = model - implied
+        team    = g.get("home_abbr", "") if diff >= 0 else g.get("away_abbr", "")
+        rows.append({
+            "matchup": f"{g.get('away_abbr','')} @ {g.get('home_abbr','')}",
+            "diff": round(diff, 1),
+            "label": f"{team} +{abs(diff):.1f}",
+        })
     if not rows:
         return None
 
-    df = pd.DataFrame(rows)
-    fig = px.scatter(
-        df, x="Spread (Away)", y="Model Home %",
-        text="Matchup",
-        color="Model Home %",
-        color_continuous_scale=[[0, "#388bfd"], [0.5, "#8b949e"], [1, "#f85149"]],
-        range_color=[30, 70],
-    )
-    fig.update_traces(
-        textposition="top center",
-        textfont=dict(size=10, color="#c9d1d9"),
-        marker=dict(size=12),
-    )
+    df = pd.DataFrame(rows).sort_values("diff")
+    colors = ["#3fb950" if v >= 0 else "#f85149" for v in df["diff"]]
+
+    fig = go.Figure(go.Bar(
+        x=df["diff"], y=df["matchup"], orientation="h",
+        marker_color=colors,
+        text=df["label"], textposition="outside",
+        textfont=dict(size=11, color="#c9d1d9"),
+        cliponaxis=False,
+        hovertemplate="%{y}<br>model vs market: %{x:+.1f} pp<extra></extra>",
+    ))
+    fig.add_vline(x=0, line=dict(color="#484f58", width=1))
+    span = max(8.0, float(df["diff"].abs().max()) * 1.6)
     fig.update_layout(
         **_PLOTLY_BASE,
         height=320,
-        title=dict(text="Spread vs Model Home Win Probability", font=dict(size=13, color="#8b949e"), x=0),
-        yaxis=dict(title="Model Home Win %", ticksuffix="%", range=[30, 75], **_AXIS),
-        xaxis=dict(title="Away Spread", **_AXIS),
-        coloraxis_showscale=False,
-        margin=dict(l=0, r=0, t=40, b=0),
+        title=dict(text="Where the Model Disagrees With the Market",
+                   font=dict(size=13, color="#8b949e"), x=0),
+        xaxis=dict(title="percentage points vs market", range=[-span, span], **_AXIS),
+        yaxis=dict(title="", **_AXIS),
+        margin=dict(l=0, r=10, t=40, b=0),
     )
     return fig
 
@@ -480,6 +622,12 @@ def enrich_with_predictions(data, source: str) -> list:
                 "home_team_id": g.get(home_id_col, TEAM_ABBR_TO_ID.get(ha, 0)),
                 "away_team_id": g.get(away_id_col, TEAM_ABBR_TO_ID.get(aa, 0)),
                 "game_status":  g.get(status_col, "TBD"),
+                # playoff metadata: scraped CSVs use uppercase, demo lowercase
+                "season_type":    g.get("SEASON_TYPE",    g.get("season_type", "")),
+                "game_note":      g.get("GAME_NOTE",      g.get("game_note", "")),
+                "series_summary": g.get("SERIES_SUMMARY", g.get("series_summary", "")),
+                "home_score":     g.get("HOME_SCORE",     g.get("home_score", "")),
+                "away_score":     g.get("AWAY_SCORE",     g.get("away_score", "")),
             })
 
             # Odds
@@ -513,6 +661,7 @@ def enrich_with_predictions(data, source: str) -> list:
                         row[f"{side}_last5_pts_for"]     = f.get("last_5_pts_for", 0)
                         row[f"{side}_last5_pts_against"] = f.get("last_5_pts_against", 0)
                         row[f"{side}_last5_net_rtg"]     = f.get("last_5_net_rtg", 0)
+                        row[f"{side}_rest_days"]         = f.get("rest_days")
 
             # Injuries, both ESPN CSV and demo data use "team_abbr" column
             for side, abbr in [("home", ha), ("away", aa)]:
@@ -558,6 +707,10 @@ def enrich_with_predictions(data, source: str) -> list:
             r["away_team_id"] = TEAM_ABBR_TO_ID.get(r["away_abbr"], 0)
             r.setdefault("home_injuries", [])
             r.setdefault("away_injuries", [])
+            # older mart snapshots predate the playoff metadata columns
+            for k in ("season_type", "game_note", "series_summary",
+                      "home_score", "away_score", "home_rest_days", "away_rest_days"):
+                r.setdefault(k, "")
             enriched.append(r)
 
     # ML predictions
@@ -574,12 +727,22 @@ def enrich_with_predictions(data, source: str) -> list:
             home_players_questionable=row.get("home_players_questionable", 0),
             away_players_out=row.get("away_players_out", 0),
             away_players_questionable=row.get("away_players_questionable", 0),
+            home_rest_days=row.get("home_rest_days"),
+            away_rest_days=row.get("away_rest_days"),
         )
         row["ml_home_pct"]   = pred["home_win_pct"]
         row["ml_away_pct"]   = pred["away_win_pct"]
         row["ml_confidence"] = pred["confidence"]
         row["ml_signals"]    = pred["signals"]
         row["ml_edge"]       = pred["edge"]
+
+        # translate the probability gap into something actionable
+        ml_h, ml_a = row.get("moneyline_home"), row.get("moneyline_away")
+        p_home = pred["home_win_pct"] / 100.0
+        row["ev_home"]    = expected_value(p_home, ml_h)
+        row["ev_away"]    = expected_value(1.0 - p_home, ml_a)
+        row["kelly_home"] = kelly_fraction(p_home, ml_h)
+        row["kelly_away"] = kelly_fraction(1.0 - p_home, ml_a)
 
     return enriched
 
@@ -600,7 +763,7 @@ def render_header(games: list, source: str):
 
     st.markdown(
         f"""<div class="top-bar">
-          <div class="top-title">🏀 NBA Intelligence</div>
+          <div class="top-title">🏀 NBA Game Day Intelligence</div>
           <div>
             <div class="top-date">{now.strftime("%A, %B %d, %Y")}</div>
             <div class="top-sub">{n} {word} on the Slate</div>
@@ -681,8 +844,8 @@ def _tab_betting(g):
 
     # Model vs Market
     st.markdown("<div class='sec'>Model vs Market · Home Win %</div>", unsafe_allow_html=True)
-    ml_h    = g.get("moneyline_home")
-    implied = implied_probability_from_moneyline(ml_h) * 100 if isinstance(ml_h, (int, float)) else 50
+    ml_h    = _num(g.get("moneyline_home"))
+    implied = implied_probability_from_moneyline(ml_h) * 100 if ml_h is not None else 50
     model   = g.get("ml_home_pct", 50)
     diff    = model - implied
     diff_color = "#3fb950" if diff > 0 else "#f85149"
@@ -705,6 +868,31 @@ def _tab_betting(g):
             f"+{edge['magnitude']}% vs market &nbsp;·&nbsp; confidence {conf:.0%}</div>",
             unsafe_allow_html=True,
         )
+
+    # Expected value: what the probability gap is worth at the posted odds
+    side = None
+    if isinstance(g.get("ev_home"), (int, float)) and g["ev_home"] > 0:
+        side = ("home", g["ev_home"], g.get("kelly_home", 0))
+    elif isinstance(g.get("ev_away"), (int, float)) and g["ev_away"] > 0:
+        side = ("away", g["ev_away"], g.get("kelly_away", 0))
+
+    st.markdown("<div class='sec'>Expected Value · Per $100 Stake</div>", unsafe_allow_html=True)
+    e1, e2, e3 = st.columns(3)
+    ev_h, ev_a = g.get("ev_home"), g.get("ev_away")
+    with e1:
+        v = f"${ev_a:+.2f}" if isinstance(ev_a, (int, float)) else "—"
+        st.markdown(f"<div class='sp'><div class='sp-label'>{away} ML</div><div class='sp-val'>{v}</div></div>", unsafe_allow_html=True)
+    with e2:
+        v = f"${ev_h:+.2f}" if isinstance(ev_h, (int, float)) else "—"
+        st.markdown(f"<div class='sp'><div class='sp-label'>{home} ML</div><div class='sp-val'>{v}</div></div>", unsafe_allow_html=True)
+    with e3:
+        if side:
+            v = f"{side[2]:.1%} ({home if side[0] == 'home' else away})"
+        else:
+            v = "Pass"
+        st.markdown(f"<div class='sp'><div class='sp-label'>¼-Kelly Stake</div><div class='sp-val'>{v}</div></div>", unsafe_allow_html=True)
+    st.caption("EV uses the model probability against the posted moneyline. "
+               "Negative on both sides means the vig outweighs any model edge — no bet.")
 
 
 def _tab_injuries(g):
@@ -785,7 +973,21 @@ def render_game_card(g):
     home_logo = _team_logo_url(home_id)
     away_logo = _team_logo_url(away_id)
 
+    # completed games show the final score under the status
+    score_html = ""
+    hs, as_ = g.get("home_score"), g.get("away_score")
+    if "final" in str(tip).lower() and pd.notna(hs) and pd.notna(as_) and str(hs).strip():
+        try:
+            score_html = f"<div class='final-score'>{int(float(as_))}–{int(float(hs))}</div>"
+        except (ValueError, TypeError):
+            pass
+
     with st.container(border=True):
+        note = str(g.get("game_note") or "").strip()
+        if _is_postseason(g) and note:
+            series = _normalize_series(str(g.get("series_summary") or "")).strip()
+            tag = f"🏆 {note}" + (f" · {series}" if series else "")
+            st.markdown(f"<div class='playoff-tag'>{tag}</div>", unsafe_allow_html=True)
         # Pure-HTML matchup header — no nested columns so nothing gets clipped
         st.markdown(
             f"""<div class="matchup-row">
@@ -799,6 +1001,7 @@ def render_game_card(g):
               <div class="vs-center">
                 <div class="at-sign">@</div>
                 <div class="tip-time">{tip}</div>
+                {score_html}
               </div>
               <div class="team-side home">
                 <img class="team-logo" src="{home_logo}" alt="{home_abbr}">
@@ -830,7 +1033,7 @@ def render_game_card(g):
 # Analytics section, full-width charts below the cards
 def render_analytics(games: list):
     st.markdown("---")
-    st.markdown("### 📊 Slate Analytics")
+    st.markdown("### Slate Analytics")
 
     col_a, col_b = st.columns(2)
 
@@ -838,20 +1041,93 @@ def render_analytics(games: list):
         fig = _market_vs_model_chart(games)
         if fig:
             st.plotly_chart(fig, use_container_width=True, config={"displayModeBar": False})
+            st.markdown("<div class='chart-note'>Blue = what the betting market implies about the home team's "
+                        "chances. Purple = this model's number. Gaps between the pair are potential value.</div>",
+                        unsafe_allow_html=True)
 
     with col_b:
-        fig = _spread_scatter(games)
+        fig = _edge_chart(games)
         if fig:
             st.plotly_chart(fig, use_container_width=True, config={"displayModeBar": False})
+            st.markdown("<div class='chart-note'>Each bar is one game. The further a bar extends, the more the "
+                        "model thinks that team is undervalued by the market.</div>",
+                        unsafe_allow_html=True)
 
     fig = _form_chart(games)
     if fig:
         st.plotly_chart(fig, use_container_width=True, config={"displayModeBar": False})
+        st.markdown("<div class='chart-note'>Average point margin over each team's last five games. "
+                    "Green teams are winning their recent games comfortably; red teams are losing theirs.</div>",
+                    unsafe_allow_html=True)
+
+
+def render_model_performance():
+    """Backtest results panel, shown when models/backtest.py has been run."""
+    summary_path = os.path.join(DATA_DIR, "backtest_summary.csv")
+    games_path   = os.path.join(DATA_DIR, "backtest_games.csv")
+    if not os.path.exists(summary_path):
+        return
+
+    try:
+        s = pd.read_csv(summary_path).iloc[0]
+    except Exception:
+        return
+
+    st.markdown("---")
+    st.markdown("### Model Performance")
+    st.caption(f"Validated on {int(s['games_scored'])} completed games over the last "
+               f"{int(s['window_days'])} days (form + home court + rest signal, no market data). "
+               f"Generated {s['generated_at']} by `models/backtest.py`.")
+
+    c1, c2, c3, c4 = st.columns(4)
+    c1.metric("Model accuracy", f"{s['model_accuracy']:.1%}",
+              delta=f"+{(s['model_accuracy'] - s['baseline_home']) * 100:.1f} pp vs home baseline")
+    c2.metric("Brier score", f"{s['brier_score']:.4f}", delta="0.25 = coin flip", delta_color="off")
+    c3.metric("Always pick home", f"{s['baseline_home']:.1%}")
+    c4.metric("Pick better net rtg", f"{s['baseline_net_rtg']:.1%}")
+
+    if os.path.exists(games_path):
+        try:
+            bt = pd.read_csv(games_path)
+            bins = pd.cut(bt["model_home_prob"], [0, 0.4, 0.5, 0.6, 0.7, 1.0])
+            calib = bt.groupby(bins, observed=True).agg(
+                predicted=("model_home_prob", "mean"),
+                actual=("home_won", "mean"),
+                games=("home_won", "size"),
+            ).reset_index(drop=True)
+
+            fig = go.Figure()
+            labels = ["<40%", "40-50%", "50-60%", "60-70%", ">70%"][:len(calib)]
+            fig.add_trace(go.Bar(name="Predicted", x=labels, y=calib["predicted"] * 100,
+                                 marker_color="#bc8cff", cliponaxis=False,
+                                 text=[f"{v*100:.0f}%" for v in calib["predicted"]],
+                                 textposition="outside", textfont=dict(size=10, color="#c9d1d9")))
+            fig.add_trace(go.Bar(name="Actual", x=labels, y=calib["actual"] * 100,
+                                 marker_color="#3fb950", cliponaxis=False,
+                                 text=[f"{v*100:.0f}%" for v in calib["actual"]],
+                                 textposition="outside", textfont=dict(size=10, color="#c9d1d9")))
+            fig.update_layout(
+                **_PLOTLY_BASE,
+                barmode="group", height=300,
+                title=dict(text="Calibration: Predicted vs Actual Home Win Rate",
+                           font=dict(size=13, color="#8b949e"), x=0),
+                yaxis=dict(title="Home win %", range=[0, 100], ticksuffix="%", **_AXIS),
+                xaxis=dict(title="Predicted probability bucket", **_AXIS),
+                legend=dict(orientation="h", y=1.12, x=1, xanchor="right",
+                            font=dict(size=11, color="#8b949e"), bgcolor="rgba(0,0,0,0)"),
+                margin=dict(l=0, r=0, t=48, b=0),
+            )
+            st.plotly_chart(fig, use_container_width=True, config={"displayModeBar": False})
+            st.markdown("<div class='chart-note'>A well-calibrated model's bars match within each bucket: "
+                        "games it calls at 60-70% should land around 65%. This is what separates a "
+                        "probability model from a hot take.</div>", unsafe_allow_html=True)
+        except Exception:
+            pass
 
 
 # Model details section
 def render_model_section(games: list):
-    with st.expander("🤖 Model Details & Signal Breakdown", expanded=False):
+    with st.expander("Model Details & Signal Breakdown", expanded=False):
         st.markdown("""
 **Three-layer signal blend**
 
@@ -860,8 +1136,9 @@ def render_model_section(games: list):
 | Spread → probability | 65% | Logistic function calibrated on NBA historical data |
 | Moneyline implied prob | 35% | Vig-removed DraftKings odds |
 | Form + injury adjustments | ±10% additive | Last-5 net rating delta · players out |
+| Rest / back-to-back | ±1.5% additive | Days since each team's last game |
 
-The model flags an **edge** when its adjusted probability diverges from the raw market implied probability by more than 3%.
+The model flags an **edge** when its adjusted probability diverges from the raw market implied probability by more than 3%, and converts that edge into expected value per $100 at the posted moneyline.
         """)
         st.markdown("---")
         for g in games:
@@ -870,7 +1147,7 @@ The model flags an **edge** when its adjusted probability diverges from the raw 
             conf    = g.get("ml_confidence", 0)
             lbl     = "High" if conf > 0.3 else "Medium" if conf > 0.15 else "Low"
             with st.expander(f"{matchup}  ·  model: **{g.get('ml_home_pct',50)}%** home  ·  confidence: {lbl}"):
-                s1, s2, s3 = st.columns(3)
+                s1, s2, s3, s4 = st.columns(4)
                 with s1:
                     st.metric("Spread signal",  f"{signals.get('spread', 0.5):.1%}")
                 with s2:
@@ -879,6 +1156,10 @@ The model flags an **edge** when its adjusted probability diverges from the raw 
                     adj = signals.get("form_adjustment", 0)
                     st.metric("Form adj", f"{adj:+.1%}", delta=f"{adj:+.1%}",
                               delta_color="normal" if adj >= 0 else "inverse")
+                with s4:
+                    radj = signals.get("rest_adjustment", 0)
+                    st.metric("Rest adj", f"{radj:+.1%}", delta=f"{radj:+.1%}",
+                              delta_color="normal" if radj >= 0 else "inverse")
 
 
 # Main
@@ -891,16 +1172,24 @@ def main():
         return
 
     render_header(games, source)
+    render_playoff_banner(games)
+    render_slate_summary(games)
 
-    # 2-column game grid
-    for i in range(0, len(games), 2):
-        pair = games[i : i + 2]
-        cols = st.columns(2)
-        for col, g in zip(cols, pair):
-            with col:
-                render_game_card(g)
+    if len(games) == 1:
+        # a lone game (playoff nights) gets a centered card, not half the row
+        _, mid, _ = st.columns([1, 2, 1])
+        with mid:
+            render_game_card(games[0])
+    else:
+        for i in range(0, len(games), 2):
+            pair = games[i : i + 2]
+            cols = st.columns(2)
+            for col, g in zip(cols, pair):
+                with col:
+                    render_game_card(g)
 
     render_analytics(games)
+    render_model_performance()
     render_model_section(games)
 
 

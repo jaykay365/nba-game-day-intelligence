@@ -38,6 +38,55 @@ def spread_to_win_probability(spread: float) -> float:
     return 1.0 / (1.0 + np.exp(-SPREAD_COEFFICIENT * float(spread)))
 
 
+def compute_rest_adjustment(rest_days) -> float:
+    """
+    Probability adjustment for schedule fatigue.
+
+    Back-to-backs are a well-documented disadvantage (roughly 1-2 points
+    of margin); extended rest is a small positive. Returns a value in
+    [-0.015, +0.008].
+    """
+    if rest_days is None or pd.isna(rest_days):
+        return 0.0
+    rest_days = int(rest_days)
+    if rest_days <= 0:      # played yesterday -> back-to-back tonight
+        return -0.015
+    if rest_days == 1:      # standard one day off
+        return 0.0
+    if rest_days == 2:
+        return 0.004
+    return 0.008            # 3+ days rest
+
+
+def expected_value(model_prob: float, american_ml: float, stake: float = 100.0) -> float | None:
+    """
+    Expected profit on a `stake` bet at the given American odds, using the
+    model's win probability. Positive EV = the model thinks the bet is +value.
+    """
+    if american_ml is None or pd.isna(american_ml) or model_prob is None:
+        return None
+    ml = float(american_ml)
+    profit = stake * (ml / 100.0) if ml > 0 else stake * (100.0 / abs(ml))
+    return model_prob * profit - (1.0 - model_prob) * stake
+
+
+def kelly_fraction(model_prob: float, american_ml: float,
+                   fraction: float = 0.25, cap: float = 0.10) -> float:
+    """
+    Fractional Kelly stake as a share of bankroll.
+
+    Full Kelly is too aggressive for noisy model probabilities, so default
+    to quarter-Kelly and cap at 10% of bankroll. Returns 0 when there is
+    no positive edge.
+    """
+    if american_ml is None or pd.isna(american_ml) or model_prob is None:
+        return 0.0
+    ml = float(american_ml)
+    b = (ml / 100.0) if ml > 0 else (100.0 / abs(ml))  # profit per $1 staked
+    full = (model_prob * (b + 1.0) - 1.0) / b
+    return float(max(0.0, min(cap, full * fraction)))
+
+
 def compute_form_adjustment(
     last5_w: int = 0,
     last5_net_rtg: float = 0.0,
@@ -76,6 +125,8 @@ def predict_game(
     home_players_questionable: int = 0,
     away_players_out: int = 0,
     away_players_questionable: int = 0,
+    home_rest_days=None,
+    away_rest_days=None,
 ) -> dict:
     """
     Predict win probability for a single game.
@@ -126,7 +177,11 @@ def predict_game(
     form_diff = home_form_adj - away_form_adj
     signals["form_adjustment"] = form_diff
 
-    final_prob_home = np.clip(base_prob_home + form_diff, 0.02, 0.98)
+    # Signal 4: schedule (rest / back-to-back) differential
+    rest_diff = compute_rest_adjustment(home_rest_days) - compute_rest_adjustment(away_rest_days)
+    signals["rest_adjustment"] = rest_diff
+
+    final_prob_home = np.clip(base_prob_home + form_diff + rest_diff, 0.02, 0.98)
     final_prob_away = 1.0 - final_prob_home
 
     # Confidence: how far from 50/50 the prediction is
