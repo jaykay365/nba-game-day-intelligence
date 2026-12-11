@@ -80,7 +80,7 @@ def main():
     # scrapes are independent; one failing is fine
     games_ok = run_step("scrape_games.py", critical=False)
     if not games_ok:
-        log.warning("games scrape failed; dashboard will fall back to demo mode")
+        log.warning("games scrape failed; the agent will fall back to demo data")
     run_step("scrape_odds.py", critical=False)
     run_step("scrape_injuries.py", critical=False)
 

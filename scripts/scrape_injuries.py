@@ -80,7 +80,7 @@ def main():
         df.to_csv(path, index=False)
         log.info("saved %d records to %s", len(df), path)
     else:
-        # not fatal; dashboard just shows "all clear" when no injury file exists
+        # not fatal; with no injury file every team reports zero players out
         log.warning("no injury data saved")
 
 

@@ -3,10 +3,9 @@ version: 2
 models:
   - name: marts_daily_slate
     description: >
-      Core presentation table for the NBA Intelligence Dashboard. Combines today's
-      scheduled games with current betting odds, team form metrics, and injury
-      aggregations. This denormalized mart is queried directly by the Streamlit
-      application for sub-second load times.
+      One row per scheduled game, combining the latest betting odds, team form
+      metrics, and injury counts. Queried by date from agent/data.py, which
+      serves it to the analyst agent's tools.
     columns:
       - name: game_id
         description: Unique NBA game identifier

@@ -1,16 +1,17 @@
 # NBA Game Day Intelligence
 
 [![Python](https://img.shields.io/badge/Python-3.12-blue.svg?logo=python&logoColor=white)](https://www.python.org/)
-[![Streamlit](https://img.shields.io/badge/Streamlit-Dashboard-FF4B4B.svg?logo=streamlit&logoColor=white)](https://streamlit.io/)
 [![dbt](https://img.shields.io/badge/dbt-Transforms-FF694B.svg?logo=dbt&logoColor=white)](https://www.getdbt.com/)
 [![AWS](https://img.shields.io/badge/AWS-S3%20%7C%20Glue%20%7C%20Athena-232F3E.svg?logo=amazonaws&logoColor=white)](https://aws.amazon.com/)
 [![GitHub Actions](https://img.shields.io/badge/CI%2FCD-GitHub%20Actions-2088FF.svg?logo=githubactions&logoColor=white)](https://github.com/features/actions)
 
-A daily ELT pipeline that pulls NBA games, betting odds, injuries, and recent
-form, transforms them in dbt, and serves the result through a Streamlit
-dashboard with a win-probability model that is backtested against real
-completed games (62.9% accuracy over 1,031 games vs a 55.3% home-team
-baseline) and converts model-vs-market gaps into expected value per stake.
+A grounded LLM analyst for the NBA slate, built on a daily ELT pipeline that
+pulls games, betting odds, injuries, and recent form, transforms them in dbt,
+and runs a backtested win-probability model on top.
+
+**Status:** being rebuilt agent-first. The typed tool layer the agent calls
+(`agent/tools.py`) is done; the tool-use loop, grounding check, eval harness,
+and chat UI are next.
 
 Built end-to-end on AWS (S3 + Glue + Athena), orchestrated by GitHub Actions,
 gated by a unit test suite.
@@ -19,7 +20,10 @@ gated by a unit test suite.
 
 ```
 nba-game-day-intelligence/
-  app.py                 Streamlit dashboard
+  agent/
+    data.py              Loads one day's slate (Athena / local CSV / demo),
+                         joins odds, form, injuries, attaches model output
+    tools.py             Typed tools the LLM calls; Pydantic args + results
   config.py              Team mappings, AWS resource names, data mode toggle
   data_demo.py           Synthetic slate, schema-identical to pipeline output
   models/
@@ -33,7 +37,7 @@ nba-game-day-intelligence/
     upload_to_s3.py      Push CSVs to the raw zone
     run_pipeline.py      Run all of the above locally end-to-end
     init_athena.py       One-time AWS setup (buckets, glue db, tables)
-  tests/                 Unit tests for model math, config, demo data parity
+  tests/                 Model math, data joins, tools, config, demo parity
   nba_dbt/
     models/staging/      stg_games, stg_odds, stg_injuries, stg_form
     models/marts/        marts_daily_slate
@@ -55,29 +59,31 @@ flowchart LR
     R --> U[upload_to_s3.py] --> S3R[(S3 raw zone)]
     S3R --> G[Glue catalog] --> DBT[dbt: stg_* views -> marts_daily_slate]
     DBT --> ATH[(Athena)]
-    ATH --> APP[Streamlit dashboard]
-    R -. local dev mode .-> APP
-    M[win_probability.py] --> APP
-    BT[backtest.py] -. validation metrics .-> APP
+    ATH --> AD[agent/data.py]
+    R -. local dev mode .-> AD
+    M[win_probability.py] --> AD
+    AD --> T[agent/tools.py]
+    BT[backtest.py] -. calibration .-> T
 ```
 
-The dashboard degrades gracefully: live Athena data, then today's local CSVs,
-then a synthetic demo slate that mirrors the pipeline's schemas exactly — so
-it always renders something honest about where its data came from.
+The data layer degrades gracefully: live Athena data, then local pipeline
+CSVs, then a synthetic demo slate (seeded by date, so it is reproducible) that
+mirrors the pipeline's schemas. Every tool result carries a `source` field, so
+an answer built on demo data says so.
 
 ## Quick start
 
-The dashboard runs without AWS or API keys via a synthetic demo slate:
+The tools run without AWS or API keys on the synthetic demo slate:
 
 ```bash
 git clone https://github.com/jaykay365/nba-game-day-intelligence.git
 cd nba-game-day-intelligence
 python3 -m venv .venv && source .venv/bin/activate
-pip install -r requirements.txt
-streamlit run app.py
+pip install -r requirements.txt -r requirements-dev.txt
+pytest -q
+DATA_MODE=demo python -m agent.tools get_slate
+DATA_MODE=demo python -m agent.tools get_model_calibration
 ```
-
-For tests and the report generator, also `pip install -r requirements-dev.txt`.
 
 To run the real pipeline you need an AWS account, a free
 [The Odds API](https://the-odds-api.com) key, and the following secrets either
@@ -113,8 +119,8 @@ Four raw CSV tables in S3, three transformations:
 | Staging | `stg_games`, `stg_odds`, `stg_injuries`, `stg_form` | View | Cast types, normalize team codes, drop bad rows |
 | Mart | `marts_daily_slate` | Table | One row per game with the latest odds, form, and injury counts |
 
-The dashboard reads `marts_daily_slate` in live mode, or local CSVs in dev
-mode (set via `DATA_MODE` in `.env`).
+The agent's data layer reads `marts_daily_slate` in live mode, or local CSVs
+in dev mode (set via `DATA_MODE` in `.env`).
 
 ## Win probability model
 
@@ -133,10 +139,10 @@ P(home) = sigma(-0.16 * away_spread)  ->  blended with implied prob from ML
                                        ->  +/- rest_adj(home, away)
 ```
 
-When the adjusted probability diverges from the market by more than 3 points,
-the dashboard flags an edge — and prices it: expected value per $100 stake at
-the posted moneyline, plus a quarter-Kelly stake suggestion (capped at 10% of
-bankroll), so the number is actionable instead of decorative.
+When the adjusted probability diverges from the spread-implied probability by
+3+ points, the model flags an edge and prices it as expected value per $100 at
+the posted moneyline. That is reported as a calculation, not a recommendation:
+the agent's tools deliberately do not expose stake sizing.
 
 ## Model validation
 
@@ -165,13 +171,14 @@ python models/backtest.py --days 200        # score + calibration table
 python models/backtest.py --days 200 --fit  # parameter grid search
 ```
 
-The dashboard's Model Performance section reads these results and renders
-the calibration chart.
+The agent reads these results through `get_model_calibration`, which
+recomputes every metric from the per-game rows and states the backtest's
+scope (non-market signal only) alongside the numbers.
 
 ## Tests
 
 ```bash
-pytest -q   # 43 tests: model math, EV/Kelly, config mappings, demo data parity
+pytest -q   # model math, data joins, tool contracts, config mappings, demo parity
 ```
 
 CI runs the suite before the pipeline: if model math or team mappings break,

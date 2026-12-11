@@ -2,8 +2,9 @@
 
 ## Commands
 ```bash
-# Run the dashboard (no credentials needed — starts in demo mode)
-streamlit run app.py
+# Call any agent tool by hand (no credentials needed in demo mode)
+DATA_MODE=demo python -m agent.tools get_slate
+DATA_MODE=demo python -m agent.tools get_game_prediction '{"game_id": "002260900"}'
 
 # Run the full ELT pipeline locally (requires .env with AWS + ODDS_API_KEY)
 python scripts/run_pipeline.py
@@ -29,40 +30,45 @@ python models/backtest.py --days 200          # writes data/backtest_*.csv
 python models/backtest.py --days 200 --fit    # calibration grid search
 ```
 
-Unit tests live in `tests/` (model math, config mappings, demo schema parity); CI runs them before the pipeline. Dependencies are in `.venv` (primary) or `venv`.
+Unit tests live in `tests/` (model math, data joins, tool contracts, config mappings, demo schema parity); CI runs them before the pipeline. Dependencies are in `.venv` (primary) or `venv`.
 
 ## Architecture
-The pipeline is a linear ELT chain with three distinct runtime modes:
+The pipeline is a linear ELT chain feeding an LLM analyst agent:
 
 ```
 ESPN / The Odds API
     → scripts/scrape_*.py       (raw CSVs to data/raw/)
     → scripts/upload_to_s3.py   (raw CSVs → S3 raw zone)
     → dbt (Athena)              (stg_* views → marts_daily_slate table)
-    → app.py                    (Streamlit dashboard)
+    → agent/data.py             (load_slate: one enriched dict per game)
+    → agent/tools.py            (typed tools the LLM calls)
 ```
 
-**Data mode** (`DATA_MODE` env var, default `auto`) controls what the dashboard reads:
-- `demo` — always use `data_demo.py` synthetic slate; no credentials needed
-- `local` — read today's `data/raw/*.csv` directly
+**Data mode** (`DATA_MODE` env var, default `auto`) controls what `agent/data.py` reads:
+- `demo` — always use `data_demo.py` synthetic slate (seeded by date, reproducible); no credentials needed
+- `local` — read that date's `data/raw/*.csv` directly
 - `live` — query Athena for `marts_daily_slate`
 - `auto` — try local → Athena → demo in order
 
-The `load_data()` function in `app.py` handles this routing and returns a `(data, source_label)` tuple passed through the whole render path.
+`load_slate(date)` in `agent/data.py` handles this routing, caches per (date, mode) for 5 minutes, and returns `(games, source)`. Tools put `source` in every result.
 
 ## Key design decisions
 
-**Two data shapes flow into the dashboard.** Local/demo mode returns a `dict` of four DataFrames (`games`, `odds`, `injuries`, `form`) that must be joined in Python by `enrich_with_predictions()`. Athena/live mode returns a single pre-joined DataFrame (`marts_daily_slate`). `enrich_with_predictions()` handles both branches — the `source` argument gates which path runs.
+**Two data shapes flow into the agent.** Local/demo mode returns a `dict` of four DataFrames (`games`, `odds`, `injuries`, `form`) that `enrich()` joins in Python. Athena/live mode returns a single pre-joined DataFrame (`marts_daily_slate`), which carries injury counts but not player lists.
 
-**Column name duality.** The raw ESPN CSV uses uppercase column names (`HOME_TEAM`, `VISITOR_TEAM_ID`, `GAME_STATUS_TEXT`). The demo generator and the Athena mart use lowercase (`home_abbr`, `away_team_id`, `game_status`). `enrich_with_predictions()` detects which convention is present with `if "HOME_TEAM" in games_df.columns` guards.
+**Column name duality.** The raw ESPN CSV uses uppercase column names (`HOME_TEAM`, `VISITOR_TEAM_ID`, `GAME_STATUS_TEXT`). The demo generator and the Athena mart use lowercase (`home_abbr`, `away_team_id`, `game_status`). `enrich()` detects which convention is present.
 
-**Win probability model** (`models/win_probability.py`): pure NumPy, no sklearn. Blends spread (65%) and vig-removed moneyline (35%), then adds a form+injury differential capped at ±10 pp and a rest/back-to-back differential (±1.5 pp). Flags an "edge" when model diverges from market by >3 pp, and converts edges to expected value per $100 plus quarter-Kelly stake suggestions. `models/backtest.py` validates the non-market signal against real completed games and writes `data/backtest_*.csv`, which the dashboard's Model Performance section reads.
+**NaN discipline.** Empty CSV cells come back from pandas as NaN; `str(NaN)` is the truthy string `"nan"` and `dict.get(k, default)` passes a present NaN straight through. Read values with `num()`, `text()` and `_or()` from `agent/data.py`, never raw.
+
+**Tools** (`agent/tools.py`): each is a function taking a Pydantic args model and returning a Pydantic result subclassing `ToolResult` (`source`, `as_of`). The API's JSON schema is generated from the args model, and the docstring is the description the LLM reads. Tools raise `ValueError` with a message that names valid input, so the model can correct its next call. Stake sizing (Kelly) is deliberately not exposed: analytics, not betting advice.
+
+**Win probability model** (`models/win_probability.py`): pure NumPy, no sklearn. Blends spread (65%) and vig-removed moneyline (35%), then adds a form+injury differential capped at ±10 pp and a rest/back-to-back differential (±1.5 pp). Flags an "edge" when model diverges from the spread-implied probability by ≥3 pp, and converts edges to expected value per $100. `models/backtest.py` validates the non-market signal against real completed games and writes `data/backtest_*.csv`, which `get_model_calibration` and `get_team_backtest_record` read (recomputing metrics from per-game rows, not the pre-rounded summary).
 
 **Schema evolution is append-only.** The Glue raw tables map CSV columns positionally (OpenCSVSerde), so new scraper fields (`SEASON_TYPE`, `GAME_NOTE`, `SERIES_SUMMARY`, `HOME_SCORE`, `AWAY_SCORE` on games; `rest_days` on form) are always appended at the end of the CSV. Adding a column mid-row would silently shift every column after it. After adding columns, re-run `python scripts/init_athena.py` once to refresh the DDL.
 
-**Playoff metadata drives the banner.** The dashboard's gold playoff banner and series pill are data-driven from the scraped `game_note`/`series_summary` fields (ESPN provides these), never hardcoded. ESPN uses short codes (NY, GS, SA, NO) in series summaries; `_normalize_series()` in `app.py` maps them to canonical abbreviations.
+**Playoff metadata is data, never hardcoded.** `get_game_notes` reads the scraped `game_note`/`series_summary` fields (ESPN provides these). ESPN uses short codes (NY, GS, SA, NO, UTAH, WSH) in abbreviations and series summaries; `normalize_series()` in `agent/data.py` maps them.
 
-**Team identity** is always the 3-letter abbreviation. `config.py` is the single source of truth and exports several reverse-lookup dicts (`TEAM_ABBR_TO_NAME`, `TEAM_ABBR_TO_ID`, `TEAM_ALIAS_TO_ABBR`, etc.). Use `resolve_team_abbr()` to normalize any incoming team name to an abbreviation.
+**Team identity** is always the 3-letter abbreviation. `config.py` is the single source of truth: `ESPN_SHORT_TO_ABBR` (used by the scraper and the backtest file reader) plus reverse-lookup dicts (`TEAM_ABBR_TO_NAME`, `TEAM_ABBR_TO_ID`, `TEAM_ALIAS_TO_ABBR`). `resolve_team_abbr()` is case-insensitive and accepts names, cities, nicknames and ESPN codes.
 
 **dbt targets Athena** via `dbt-athena-community`. The `nba_dbt/profiles.yml` hardcodes the S3 staging bucket and `us-west-2`; change these if using a different region/bucket. Staging models are views; the mart (`marts_daily_slate`) materializes as a Parquet table.
 

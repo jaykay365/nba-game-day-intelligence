@@ -1,6 +1,6 @@
 -- One row per game with the latest odds, form, and injury snapshot
 -- per team. Historical scrapes stay in the staging layer; the mart is
--- the "today's view" that the dashboard reads.
+-- the per-day view that agent/data.py reads.
 
 with games as (
     select * from {{ ref('stg_games') }}

@@ -1,5 +1,5 @@
 """
-Synthetic data so the dashboard runs without AWS credentials.
+Synthetic data so the agent's tools run without AWS credentials.
 
 The numbers come from per-team profiles (tier, off rtg, def rtg, pace) so
 the demo slate looks plausible instead of random.
