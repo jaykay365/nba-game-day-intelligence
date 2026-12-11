@@ -15,7 +15,7 @@ import pandas as pd
 import pytz
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from config import RAW_DIR, TEAM_ABBR_TO_ID
+from config import ESPN_SHORT_TO_ABBR, RAW_DIR, TEAM_ABBR_TO_ID
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
 log = logging.getLogger(__name__)
@@ -24,7 +24,7 @@ ESPN_SCOREBOARD = "https://site.api.espn.com/apis/site/v2/sports/basketball/nba/
 HEADERS = {"User-Agent": "Mozilla/5.0"}
 
 # ESPN uses shortened abbreviations for a few teams
-ESPN_ABBR_FIX = {"GS": "GSW", "NY": "NYK", "NO": "NOP", "SA": "SAS"}
+ESPN_ABBR_FIX = ESPN_SHORT_TO_ABBR
 
 
 def espn_request(url, params=None):

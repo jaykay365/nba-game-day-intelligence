@@ -36,3 +36,23 @@ def test_resolve_abbreviation_passthrough():
 
 def test_unknown_returns_none():
     assert resolve_team_abbr("Seattle SuperSonics") is None
+
+
+def test_resolve_espn_short_codes():
+    # UTAH and WSH were missing once, which zeroed those teams' ids in the pipeline
+    for code, abbr in [("GS", "GSW"), ("NY", "NYK"), ("NO", "NOP"),
+                       ("SA", "SAS"), ("UTAH", "UTA"), ("WSH", "WAS")]:
+        assert resolve_team_abbr(code) == abbr
+
+
+def test_resolve_nicknames_case_insensitive():
+    assert resolve_team_abbr("Knicks") == "NYK"
+    assert resolve_team_abbr("knicks") == "NYK"
+    assert resolve_team_abbr("  new york knicks ") == "NYK"
+    assert resolve_team_abbr("76ers") == "PHI"
+    assert resolve_team_abbr("Trail Blazers") == "POR"
+
+
+def test_every_espn_code_maps_to_a_real_team():
+    from config import ESPN_SHORT_TO_ABBR
+    assert set(ESPN_SHORT_TO_ABBR.values()) <= set(NBA_TEAMS)

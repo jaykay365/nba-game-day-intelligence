@@ -18,7 +18,7 @@ ODDS_API_BASE = "https://api.the-odds-api.com/v4/sports"
 CBS_INJURIES_URL = "https://www.cbssports.com/nba/injuries/"
 
 # --- Data Mode ---
-# Controls where the dashboard loads data from.
+# Controls where agent/data.py loads the slate from.
 #   auto  → Try local CSVs first, then Athena, then demo (default)
 #   local → Local CSVs only (after running the pipeline locally)
 #   live  → Athena only (production)
@@ -71,10 +71,19 @@ TEAM_NAME_TO_ABBR = {v[0]: k for k, v in NBA_TEAMS.items()}
 TEAM_ABBR_TO_NAME = {k: v[0] for k, v in NBA_TEAMS.items()}
 TEAM_ABBR_TO_ID = {k: v[1] for k, v in NBA_TEAMS.items()}
 
+# ESPN's scoreboard abbreviations and series summaries use these short codes
+ESPN_SHORT_TO_ABBR = {
+    "GS": "GSW", "NY": "NYK", "NO": "NOP", "SA": "SAS", "UTAH": "UTA", "WSH": "WAS",
+}
+
 # Common alternate names from scrapers -> canonical abbreviation
 TEAM_ALIAS_TO_ABBR = {
     **{v[0]: k for k, v in NBA_TEAMS.items()},
     **{k: k for k in NBA_TEAMS},
+    **ESPN_SHORT_TO_ABBR,
+    # nicknames ("Knicks", "76ers"); all 30 last words are unique
+    **{v[0].split()[-1]: k for k, v in NBA_TEAMS.items()},
+    "Trail Blazers": "POR",
     # Odds API uses slightly different names
     "Los Angeles Clippers": "LAC",
     # CBS Sports uses city-only names
@@ -92,6 +101,10 @@ TEAM_ALIAS_TO_ABBR = {
 }
 
 
+_ALIAS_LOWER = {k.lower(): v for k, v in TEAM_ALIAS_TO_ABBR.items()}
+
+
 def resolve_team_abbr(name: str) -> str | None:
-    """Resolve any team name/alias to its canonical abbreviation."""
-    return TEAM_ALIAS_TO_ABBR.get(name)
+    """Resolve a team name, city, nickname, abbreviation or ESPN code
+    (case-insensitive) to its canonical abbreviation."""
+    return _ALIAS_LOWER.get(str(name).strip().lower())
